@@ -22,14 +22,13 @@
 
 ## Установка
 
-Папка уже на месте:
+1. Скачай последний релиз: [Releases](https://github.com/Prysya/chicken-alert/releases)
+   (файл `PrysyaChickenAlert-vX.Y.Z.zip`).
+2. Распакуй папку `PrysyaChickenAlert` в `Interface\AddOns\` клиента Forever.
+3. В игре: `/reload` (или перезайти). Если аддон помечен «устаревшим» — включи
+   «Загружать устаревшие аддоны» в списке аддонов.
 
-```
-D:\Games\World of Warcraft\_forever_\Interface\AddOns\PrysyaChickenAlert
-```
-
-В игре: `/reload` (или перезайти). Если аддон помечен «устаревшим» — включите
-«Загружать устаревшие аддоны» в списке аддонов.
+Для разработки: правки делаются в репозитории, затем `sync.ps1` копирует файлы в папку игры.
 
 ## Команды
 

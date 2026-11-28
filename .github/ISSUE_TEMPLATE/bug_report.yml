@@ -1,0 +1,79 @@
+name: Баг
+description: Что-то работает не так
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт! Чем подробнее, тем быстрее починим.
+
+  - type: input
+    id: client
+    attributes:
+      label: Версия клиента
+      description: Например, 1.60.1 (Interface 16001)
+      placeholder: "1.60.1 (16001)"
+    validations:
+      required: true
+
+  - type: input
+    id: addon
+    attributes:
+      label: Версия аддона
+      description: Из списка аддонов или из TOC
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: Что произошло
+      description: Опиши, что случилось.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Что ожидалось
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: debug
+    attributes:
+      label: Вывод /chicken debug
+      description: Набери `/chicken debug` в игре и вставь сюда.
+      render: text
+
+  - type: textarea
+    id: errors
+    attributes:
+      label: Ошибки BugSack
+      description: Если есть — вставь текст ошибки.
+      render: text
+
+  - type: input
+    id: other
+    attributes:
+      label: Другие аддоны
+      description: ElvUI, Spy, MinimapButtonButton и т.п.
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Скриншоты
+      description: Перетащи картинки сюда, если есть.
