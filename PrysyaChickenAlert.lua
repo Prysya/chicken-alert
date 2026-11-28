@@ -1591,11 +1591,6 @@ local function Render(now)
 	local disabled = DisabledContent()
 	local city = (db.hideInCities ~= false) and InCity()
 	local show = db.shown and not disabled and not city and (#list > 0)
-
-	-- в бою не скрываем окно: secure-панель всё равно не скрыть, иначе она «отвяжется»
-	if InCombatLockdown() and db.shown then
-		show = true
-	end
 	frame:SetShown(show)
 
 	-- панель целей обновляем всегда, даже если окно скрыто
