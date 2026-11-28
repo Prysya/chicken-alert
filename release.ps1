@@ -44,15 +44,23 @@ Invoke-Git pull origin dev
 
 $toc = Join-Path $PSScriptRoot 'PrysyaChickenAlert.toc'
 $text = [System.IO.File]::ReadAllText($toc)
-if ($text -notmatch '(?m)^## Version:') {
+$match = [regex]::Match($text, '(?m)^## Version:\s*(.+)$')
+if (-not $match.Success) {
     throw 'TOC has no ## Version line'
 }
-$text = [regex]::Replace($text, '(?m)^## Version:.*$', ('## Version: ' + $Version))
-[System.IO.File]::WriteAllText($toc, $text, (New-Object System.Text.UTF8Encoding($false)))
+$currentVersion = $match.Groups[1].Value.Trim()
 
-Invoke-Git add 'PrysyaChickenAlert.toc'
-Invoke-Git commit -m ('chore(release): v' + $Version)
-Invoke-Git push origin dev
+if ($currentVersion -ne $Version) {
+    $text = [regex]::Replace($text, '(?m)^## Version:.*$', ('## Version: ' + $Version))
+    [System.IO.File]::WriteAllText($toc, $text, (New-Object System.Text.UTF8Encoding($false)))
+
+    Invoke-Git add 'PrysyaChickenAlert.toc'
+    Invoke-Git commit -m ('chore(release): v' + $Version)
+    Invoke-Git push origin dev
+}
+else {
+    Write-Host ('TOC is already at v' + $Version + ', skipping bump')
+}
 
 # PR dev -> main (reuse an open one)
 $existing = & gh pr list --base main --head dev --state open --json number --jq '.[0].number'
@@ -60,10 +68,22 @@ if (-not $existing -or $existing -eq '') {
     Invoke-Gh pr create --base main --head dev --title ('Release v' + $Version) --body ('Release v' + $Version) | Out-Null
 }
 
-# Wait for CI on the PR, then merge
-& gh pr checks --watch
-if ($LASTEXITCODE -ne 0) {
-    throw 'CI checks failed on the release PR. Fix dev and run again.'
+# Wait until CI checks appear on the PR and finish
+$checksPassed = $false
+for ($attempt = 1; $attempt -le 40; $attempt++) {
+    $output = & gh pr checks --watch 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        $checksPassed = $true
+        break
+    }
+    if (($output -join ' ') -match 'no checks reported') {
+        Start-Sleep -Seconds 5
+        continue
+    }
+    throw ('CI checks failed on the release PR: ' + ($output -join ' '))
+}
+if (-not $checksPassed) {
+    throw 'CI checks did not appear on the release PR in time.'
 }
 
 Invoke-Gh pr merge dev --merge | Out-Null
