@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Prysya Chicken Alert
+## Notes: Announces the roosters that start hitting the Horde: who fights whom, HP, nearby enemies and a click-to-target bar.
+## Notes-ruRU: Анонс петухов, которые начинают бить Орду: кто кого бьёт, HP, враги рядом и кнопки целей.
+## Author: Prysya
+## Version: 1.0.0
+## SavedVariables: PrysyaChickenAlertDB
+## IconTexture: Interface\Icons\INV_Misc_Spyglass_03
+
+PrysyaChickenAlert.lua
