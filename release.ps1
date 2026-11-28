@@ -1,5 +1,6 @@
 # Usage:  .\release.ps1 1.1.0
-# Bumps the TOC version, commits, tags vX.Y.Z and pushes main + tag.
+# Flow: bump version on dev -> push dev -> PR dev->main -> wait CI -> merge
+#       -> tag vX.Y.Z on main -> push tag -> sync dev with main.
 # The tag triggers GitHub Actions, which builds the zip and creates a Release.
 
 param(
@@ -23,16 +24,23 @@ function Invoke-Git {
     }
 }
 
-$branch = (& git rev-parse --abbrev-ref HEAD).Trim()
-if ($LASTEXITCODE -ne 0) { throw 'Not a git repository' }
-if ($branch -ne 'main') {
-    throw ('Release only from the main branch (current: ' + $branch + ')')
+function Invoke-Gh {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$GhArgs)
+    $output = & gh @GhArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw ('gh ' + ($GhArgs -join ' ') + ' failed')
+    }
+    return $output
 }
 
 $dirty = (& git status --porcelain)
 if ($dirty) {
     throw 'Working tree is not clean. Commit or stash changes first.'
 }
+
+Invoke-Git fetch --all --tags
+Invoke-Git switch dev
+Invoke-Git pull origin dev
 
 $toc = Join-Path $PSScriptRoot 'PrysyaChickenAlert.toc'
 $text = [System.IO.File]::ReadAllText($toc)
@@ -44,10 +52,32 @@ $text = [regex]::Replace($text, '(?m)^## Version:.*$', ('## Version: ' + $Versio
 
 Invoke-Git add 'PrysyaChickenAlert.toc'
 Invoke-Git commit -m ('chore(release): v' + $Version)
+Invoke-Git push origin dev
+
+# PR dev -> main (reuse an open one)
+$existing = & gh pr list --base main --head dev --state open --json number --jq '.[0].number'
+if (-not $existing -or $existing -eq '') {
+    Invoke-Gh pr create --base main --head dev --title ('Release v' + $Version) --body ('Release v' + $Version) | Out-Null
+}
+
+# Wait for CI on the PR, then merge
+& gh pr checks --watch
+if ($LASTEXITCODE -ne 0) {
+    throw 'CI checks failed on the release PR. Fix dev and run again.'
+}
+
+Invoke-Gh pr merge dev --merge | Out-Null
+
+Invoke-Git switch main
+Invoke-Git pull origin main
 Invoke-Git tag -a ('v' + $Version) -m ('Prysya Chicken Alert ' + $Version)
-Invoke-Git push origin main
 Invoke-Git push origin ('v' + $Version)
 
+# Keep dev in sync with main
+Invoke-Git switch dev
+Invoke-Git merge main
+Invoke-Git push origin dev
+
 Write-Host ''
-Write-Host ('Done: v' + $Version + ' pushed.') -ForegroundColor Green
+Write-Host ('Done: v' + $Version + ' tagged and pushed.') -ForegroundColor Green
 Write-Host 'GitHub Actions will build the release: https://github.com/Prysya/chicken-alert/actions'
