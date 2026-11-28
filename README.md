@@ -1,5 +1,7 @@
 # PrysyaChickenAlert
 
+**Репозиторий:** https://github.com/Prysya/chicken-alert
+
 Анонс петухов, которые начинают бить Орду.
 
 Аддон для **World of Warcraft: Forever** (клиент 1.60.1, Interface 16001).
