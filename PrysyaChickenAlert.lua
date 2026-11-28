@@ -167,6 +167,8 @@ if GetLocale() == "ruRU" then
 		optSoundEnemy  = "Звук: рядом новый враг",
 		optWarnTargeted  = "Предупреждать, когда вас берут в цель",
 		optSoundTargeted = "Звук: вас взяли в цель",
+		soundPick        = "Сменить звук",
+		soundPickHint    = "Клик — следующий звук, сразу проигрывается.",
 		optFlash       = "Красная вспышка при атаке",
 		optFunny       = "Шуточные заголовки",
 		optShowEmpty   = "Показывать окно, когда пусто",
@@ -290,6 +292,8 @@ else
 		optSoundEnemy  = "Sound: new enemy nearby",
 		optWarnTargeted  = "Warn when someone targets you",
 		optSoundTargeted = "Sound: someone targeted you",
+		soundPick        = "Change sound",
+		soundPickHint    = "Click to cycle; the sound plays immediately.",
 		optFlash       = "Red screen flash on attack",
 		optFunny       = "Funny titles",
 		optShowEmpty   = "Show the window when empty",
@@ -376,6 +380,12 @@ local defaults = {
 	minimap         = true,
 	minimapAngle    = 0.45,
 	sounds          = { attack = true, pvp = false, enemy = false, targeted = true },
+	soundChoices    = {
+		attack   = "RAID_WARNING",
+		pvp      = "MAP_PING",
+		enemy    = "MAP_PING",
+		targeted = "RAID_WARNING",
+	},
 }
 
 local db
@@ -474,14 +484,39 @@ end
 --============================================================================
 --  Звук / вспышка
 --============================================================================
-local function PlaySoundSafe(key, fallback)
-	if SOUNDKIT and SOUNDKIT[key] then
-		if pcall(PlaySound, SOUNDKIT[key]) then
+
+-- Список выбираемых звуков для событий.
+local SOUND_CHOICES = {
+	{ key = "RAID_WARNING", label = "Тревога", file = "Sound\\Interface\\AlarmClockWarning3.ogg" },
+	{ key = "MAP_PING", label = "Пинг", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_MAINMENU_OPTION_CHECKBOX_ON", label = "Щелчок", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_MAINMENU_OPTION_CHECKBOX_OFF", label = "Щелчок 2", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_QUEST_LIST_COMPLETE", label = "Квест готов", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_PLAYER_INVITE", label = "Приглашение", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "LFG_REWARDS", label = "LFG", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "RAID_BOSS_EMOTE_WARNING", label = "Босс", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_CHARACTER_INFO_OPEN", label = "Окно", file = "Sound\\Interface\\MapPing.ogg" },
+}
+
+local function SoundChoiceIndex(key)
+	for i = 1, #SOUND_CHOICES do
+		if SOUND_CHOICES[i].key == key then
+			return i
+		end
+	end
+	return 1
+end
+
+local function PlaySoundChoice(which)
+	local key = db and db.soundChoices and db.soundChoices[which]
+	local choice = SOUND_CHOICES[SoundChoiceIndex(key)]
+	if SOUNDKIT and SOUNDKIT[choice.key] then
+		if pcall(PlaySound, SOUNDKIT[choice.key]) then
 			return
 		end
 	end
-	if fallback and PlaySoundFile then
-		pcall(PlaySoundFile, fallback, "SFX")
+	if PlaySoundFile and choice.file then
+		pcall(PlaySoundFile, choice.file, "SFX")
 	end
 end
 
@@ -629,7 +664,7 @@ local function ScanUnit(unit, now)
 		enemies[key] = entry
 		RefreshEnemyInfo(entry, unit, now, true)
 		if db.sounds.enemy and IsPvPZone(zoneType) then
-			PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+			PlaySoundChoice("enemy")
 		end
 		if db.debug then
 			Print(format("нашёл: %s | юнит %s | класс %s | ур. %s",
@@ -698,7 +733,7 @@ local function ScanUnit(unit, now)
 				local sub = (entry.level and entry.level > 0) and format(S.levelShort, entry.level) or ""
 				ShowBanner("targeted", entry.displayName, sub, entry.classFile)
 				if db.sounds.targeted ~= false then
-					PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+					PlaySoundChoice("targeted")
 				end
 			end
 		elseif okTarget then
@@ -736,7 +771,7 @@ local function ScanUnit(unit, now)
 								ShowBanner("ally", entry.displayName,
 									entry.displayName .. " -> " .. allyName, entry.classFile)
 								if db.sounds.pvp then
-									PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+									PlaySoundChoice("pvp")
 								end
 							end
 						end
@@ -1954,7 +1989,7 @@ local function OnCombatLog()
 			local sub = ChipSub(srcEntry and srcEntry.level, srcEntry and srcEntry.faction)
 			ShowBanner("you", srcDisplay, sub, srcEntry and srcEntry.classFile)
 			if db.sounds.attack then
-				PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+				PlaySoundChoice("attack")
 			end
 			StartFlash()
 			if frame and frame.pulse then
@@ -1970,7 +2005,7 @@ local function OnCombatLog()
 				lastAllyAlert = now
 				ShowBanner("ally", srcDisplay, srcDisplay .. " -> " .. dstDisplay, srcEntry and srcEntry.classFile)
 				if db.sounds.pvp then
-					PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+					PlaySoundChoice("pvp")
 				end
 			end
 			if frame and frame.pulse then
@@ -2150,6 +2185,44 @@ local function BuildOptionsPanel()
 		return y - 24
 	end
 
+	local function NewSoundRow(page, y, text, enableKey, choiceKey)
+		local cb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+		cb:SetSize(24, 24)
+		cb:SetPoint("TOPLEFT", 14, y)
+
+		local label = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+		label:SetText(text)
+
+		local snd = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+		snd:SetSize(170, 18)
+		snd:SetPoint("TOPLEFT", 300, y + 4)
+		snd:SetScript("OnClick", function()
+			local idx = SoundChoiceIndex(db.soundChoices[choiceKey])
+			idx = (idx % #SOUND_CHOICES) + 1
+			db.soundChoices[choiceKey] = SOUND_CHOICES[idx].key
+			snd:SetText(SOUND_CHOICES[idx].label)
+			PlaySoundChoice(choiceKey)
+		end)
+		snd:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine(S.soundPick, 1, 1, 1)
+			GameTooltip:AddLine(S.soundPickHint, 0.8, 0.8, 0.8)
+			GameTooltip:Show()
+		end)
+		snd:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+		cb:SetScript("OnClick", function(self)
+			db.sounds[enableKey] = self:GetChecked() and true or false
+			Render()
+		end)
+		page.refreshers[#page.refreshers + 1] = function()
+			cb:SetChecked(db.sounds[enableKey] and true or false)
+			snd:SetText(SOUND_CHOICES[SoundChoiceIndex(db.soundChoices[choiceKey])].label)
+		end
+		return y - 24
+	end
+
 	local function NewStepper(page, y, text, minValue, maxValue, step, get, set)
 		local label = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 		label:SetPoint("TOPLEFT", 18, y)
@@ -2201,7 +2274,7 @@ local function BuildOptionsPanel()
 			ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
 		if db.sounds.attack then
-			PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+			PlaySoundChoice("attack")
 		end
 		StartFlash()
 		Render()
@@ -2290,11 +2363,11 @@ local function BuildOptionsPanel()
 	alerts:SetSize(560, 300)
 
 	y = -14
-	y = NewCheck(alerts, y, S.optSoundAttack, function() return db.sounds.attack end, function(v) db.sounds.attack = v end)
-	y = NewCheck(alerts, y, S.optSoundPvp, function() return db.sounds.pvp end, function(v) db.sounds.pvp = v end)
-	y = NewCheck(alerts, y, S.optSoundEnemy, function() return db.sounds.enemy end, function(v) db.sounds.enemy = v end)
+	y = NewSoundRow(alerts, y, S.optSoundAttack, "attack", "attack")
+	y = NewSoundRow(alerts, y, S.optSoundPvp, "pvp", "pvp")
+	y = NewSoundRow(alerts, y, S.optSoundEnemy, "enemy", "enemy")
 	y = NewCheck(alerts, y, S.optWarnTargeted, function() return db.warnTargeted ~= false end, function(v) db.warnTargeted = v end)
-	y = NewCheck(alerts, y, S.optSoundTargeted, function() return db.sounds.targeted ~= false end, function(v) db.sounds.targeted = v end)
+	y = NewSoundRow(alerts, y, S.optSoundTargeted, "targeted", "targeted")
 	y = NewCheck(alerts, y, S.optFlash, function() return db.flash end, function(v) db.flash = v end)
 	y = NewCheck(alerts, y, S.optFunny, function() return db.funny end, function(v) db.funny = v end)
 	y = NewStepper(alerts, y - 4, S.optAlertTime, 2, 10, 1, function() return db.alertDuration end, function(v) db.alertDuration = v end)
@@ -2555,7 +2628,7 @@ local function HandleCommand(msg)
 		local name = myName or UnitName("player") or "Test"
 		ShowBanner("you", name, ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
-		if db.sounds.attack then PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg") end
+		if db.sounds.attack then PlaySoundChoice("attack") end
 		StartFlash()
 	elseif cmd == "nameplates" then
 		SetCvar("nameplateShowEnemies", "1")
