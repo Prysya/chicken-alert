@@ -1892,8 +1892,7 @@ local function BuildMinimapButton()
 	local icon = minimapButton:CreateTexture(nil, "BACKGROUND")
 	icon:SetSize(20, 20)
 	icon:SetPoint("CENTER")
-	icon:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_03")
-	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	icon:SetTexture("Interface\\AddOns\\PrysyaChickenAlert\\Textures\\RoosterIcon")
 	minimapButton.icon = icon
 
 	local border = minimapButton:CreateTexture(nil, "OVERLAY")

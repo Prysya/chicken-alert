@@ -17,6 +17,7 @@
 ```
 PrysyaChickenAlert.toc   — манифест аддона (Interface 16001, SavedVariables)
 PrysyaChickenAlert.lua   — весь аддон, один файл, без внешних библиотек
+Textures/RoosterIcon.tga — иконка петуха (128×128, TGA с альфой)
 README.md                — описание для пользователей (ru)
 CHANGELOG.md             — release notes: раздел [Unreleased] + история версий
 LICENSE                  — MIT
