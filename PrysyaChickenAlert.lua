@@ -1435,14 +1435,14 @@ local function BuildTargetBar()
 		btn.bg:SetAllPoints()
 		btn.bg:SetColorTexture(0.10, 0.10, 0.11, 0.85)
 
-		-- полоска-строка: цвет класса только у ника
+		-- полоска-строка: нейтральная, цвет класса только у ника
 		btn.bar = CreateFrame("StatusBar", nil, btn)
 		btn.bar:SetPoint("TOPLEFT", 1, -1)
 		btn.bar:SetPoint("BOTTOMRIGHT", -1, 1)
 		btn.bar:SetMinMaxValues(0, 1)
 		btn.bar:SetValue(1)
 		btn.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-		btn.bar:SetStatusBarColor(0.10, 0.10, 0.11, 0.85)
+		btn.bar:SetStatusBarColor(0.20, 0.21, 0.24, 1)
 
 		local highlight = btn:CreateTexture(nil, "HIGHLIGHT")
 		highlight:SetAllPoints()
