@@ -1,6 +1,6 @@
-# Копирует аддон из этого репозитория в папку игры.
-# Запуск:  powershell -ExecutionPolicy Bypass -File .\sync.ps1
-# Можно передать свой путь:  .\sync.ps1 -GamePath "D:\...\Interface\AddOns\PrysyaChickenAlert"
+# Copies the addon from this repository into the game AddOns folder.
+# Usage:  powershell -ExecutionPolicy Bypass -File .\sync.ps1
+# Custom path:  .\sync.ps1 -GamePath "D:\...\Interface\AddOns\PrysyaChickenAlert"
 
 param(
     [string]$GamePath = "D:\Games\World of Warcraft\_forever_\Interface\AddOns\PrysyaChickenAlert"
@@ -15,5 +15,5 @@ if (-not (Test-Path $GamePath)) {
 Copy-Item -Path (Join-Path $PSScriptRoot "PrysyaChickenAlert.lua") -Destination $GamePath -Force
 Copy-Item -Path (Join-Path $PSScriptRoot "PrysyaChickenAlert.toc") -Destination $GamePath -Force
 
-Write-Host "Скопировано в $GamePath"
-Write-Host "В игре: /reload"
+Write-Host "Copied to $GamePath"
+Write-Host "In game: /reload"
