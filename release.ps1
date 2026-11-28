@@ -50,11 +50,35 @@ if (-not $match.Success) {
 }
 $currentVersion = $match.Groups[1].Value.Trim()
 
-if ($currentVersion -ne $Version) {
-    $text = [regex]::Replace($text, '(?m)^## Version:.*$', ('## Version: ' + $Version))
-    [System.IO.File]::WriteAllText($toc, $text, (New-Object System.Text.UTF8Encoding($false)))
+$changelog = Join-Path $PSScriptRoot 'CHANGELOG.md'
+$date = Get-Date -Format 'yyyy-MM-dd'
 
-    Invoke-Git add 'PrysyaChickenAlert.toc'
+if ($currentVersion -ne $Version) {
+    if (-not (Test-Path $changelog)) {
+        throw 'CHANGELOG.md is missing. Add it with an [Unreleased] section.'
+    }
+    $clText = [System.IO.File]::ReadAllText($changelog)
+    $unreleased = [regex]::Match($clText, '(?ms)^## \[Unreleased\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)')
+    if (-not $unreleased.Success) {
+        throw 'CHANGELOG.md has no ## [Unreleased] section.'
+    }
+    if ($unreleased.Groups[1].Value.Trim() -eq '') {
+        throw 'CHANGELOG.md [Unreleased] is empty. Add release notes before releasing.'
+    }
+
+    $tocText = [regex]::Replace($text, '(?m)^## Version:.*$', ('## Version: ' + $Version))
+    [System.IO.File]::WriteAllText($toc, $tocText, (New-Object System.Text.UTF8Encoding($false)))
+
+    $nl = if ($clText -match "`r`n") { "`r`n" } else { "`n" }
+    $unreleasedHeading = New-Object System.Text.RegularExpressions.Regex('(?m)^## \[Unreleased\][^\r\n]*$')
+    $clText = $unreleasedHeading.Replace(
+        $clText,
+        ('## [Unreleased]' + $nl + $nl + '## [' + $Version + '] - ' + $date),
+        1
+    )
+    [System.IO.File]::WriteAllText($changelog, $clText, (New-Object System.Text.UTF8Encoding($false)))
+
+    Invoke-Git add 'PrysyaChickenAlert.toc' 'CHANGELOG.md'
     Invoke-Git commit -m ('chore(release): v' + $Version)
     Invoke-Git push origin dev
 }
@@ -63,9 +87,13 @@ else {
 }
 
 # PR dev -> main (reuse an open one)
+$prBody = 'Release v' + $Version
+if ($unreleased -and $unreleased.Success) {
+    $prBody = $prBody + "`n`n" + $unreleased.Groups[1].Value.Trim()
+}
 $existing = & gh pr list --base main --head dev --state open --json number --jq '.[0].number'
 if (-not $existing -or $existing -eq '') {
-    Invoke-Gh pr create --base main --head dev --title ('Release v' + $Version) --body ('Release v' + $Version) | Out-Null
+    Invoke-Gh pr create --base main --head dev --title ('Release v' + $Version) --body $prBody | Out-Null
 }
 
 # Wait until CI checks appear on the PR and finish
