@@ -14,6 +14,8 @@ Status: Accepted · Date: 2026-11-28
 Блок «кто кого» убирается из окна полностью. Под шапкой сразу идёт список:
 каждая строка — полоска цвета класса игрока (как health bar), слева имя, справа
 уровень и счёт побед/поражений. Клик по полоске по-прежнему берёт врага в цель.
+Подвал с зоной и «PvP: вкл/выкл» тоже убран: он дублировал информацию, которую
+и так видно по неймплейтам и статусу PvP.
 Алерты «вас взяли в цель» и «рядом PvP» остаются: они всплывают баннером.
 
 ## User Stories
@@ -26,15 +28,19 @@ Status: Accepted · Date: 2026-11-28
 6. As a player, I want the window height to follow the number of bars, so that it doesn't take extra space.
 7. As a player, I want the targeting and PvP banners to keep working, so that I don't lose alerts.
 8. As a player, I want the pair block gone from the window, so that it doesn't duplicate the banner.
+9. As a player, I want no zone/PvP footer, so that the window is only the enemy list.
 
 ## Implementation Decisions
 
 - Пара `frame.src` / `frame.dst` / `VS` и функции `MakeChip` / `SetChip` удаляются.
+- Подвал с зоной и PvP-статусом удаляется вместе с `ZONE_INFO`, `Colorize`
+  и строками локализации. `zoneType` остаётся только для условия «звук нового врага
+  в PvP-зоне».
 - Полоска — `StatusBar` внутри secure-кнопки строки, заливка 100%, цвет класса,
   тонкая тёмная подложка и 1 px отступ (как `RowHeight`/`RowSpacing` в Spy).
 - Текст: имя белым с тенью, справа `уровень  победы / поражения`; счёт остаётся
   зелёным/красным.
-- Высота окна: `52 + число_строк * ROW_H`, список начинается сразу под шапкой,
+- Высота окна: `32 + число_строк * ROW_H`, список начинается сразу под шапкой,
   secure-панель синхронизируется на то же место (`-26` от верха окна).
 - `currentEvent` больше не нужен для отрисовки; логика алертов (баннеры и звуки)
   не меняется. `state.lastSignal` по-прежнему держит окно открытым при `alwaysOpen`.

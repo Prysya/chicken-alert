@@ -80,15 +80,6 @@ local function ClassColor(classFile)
 	return 0.85, 0.85, 0.90
 end
 
-local function ClassHex(classFile)
-	local r, g, b = ClassColor(classFile)
-	return format("%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
-end
-
-local function Colorize(text, hex)
-	return "|cff" .. hex .. tostring(text) .. "|r"
-end
-
 local S
 
 local function FactionText(faction)
@@ -117,15 +108,6 @@ if GetLocale() == "ruRU" then
 		levelShort  = "%d ур.",
 		alliance    = "Альянс",
 		horde       = "Орда",
-		zoneFriendly  = "Своя территория",
-		zoneContested = "Спорная территория",
-		zoneHostile   = "Враждебная территория",
-		zoneSanctuary = "Святилище",
-		zoneArena     = "Арена",
-		zoneCombat    = "Бой",
-		zoneUnknown   = "Неизвестно",
-		pvpOn       = "PvP: вкл",
-		pvpOff      = "PvP: выкл",
 		tipTarget   = "ЛКМ - взять в цель",
 		tipNoTarget = "Целей нет",
 		tipSeen     = "Замечен %d сек назад",
@@ -257,15 +239,6 @@ else
 		levelShort  = "%d",
 		alliance    = "Alliance",
 		horde       = "Horde",
-		zoneFriendly  = "Friendly territory",
-		zoneContested = "Contested territory",
-		zoneHostile   = "Hostile territory",
-		zoneSanctuary = "Sanctuary",
-		zoneArena     = "Arena",
-		zoneCombat    = "Combat",
-		zoneUnknown   = "Unknown",
-		pvpOn       = "PvP: on",
-		pvpOff      = "PvP: off",
 		tipTarget   = "Click to target",
 		tipNoTarget = "No targets",
 		tipSeen     = "Seen %ds ago",
@@ -457,17 +430,6 @@ end
 --  Зона / контент
 --============================================================================
 local zoneType = "unknown"
-local ZONE_INFO = {
-	friendly  = { S.zoneFriendly,  0.35, 0.85, 0.35 },
-	contested = { S.zoneContested, 1.00, 0.65, 0.20 },
-	hostile   = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	sanctuary = { S.zoneSanctuary, 0.40, 0.65, 1.00 },
-	arena     = { S.zoneArena,     1.00, 0.30, 0.25 },
-	combat    = { S.zoneCombat,    1.00, 0.30, 0.25 },
-	pvp       = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	worldpvp  = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	unknown   = { S.zoneUnknown,   0.60, 0.60, 0.60 },
-}
 
 local function ReadZonePvP()
 	local t
@@ -1234,7 +1196,7 @@ end
 
 local function BuildFrame()
 	frame = CreateFrame("Frame", "PrysyaChickenAlertFrame", UIParent, BT)
-	frame:SetSize(238, 68)
+	frame:SetSize(238, 48)
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
@@ -1282,15 +1244,6 @@ local function BuildFrame()
 	SetFont(frame.count, 10, "")
 	frame.count:SetPoint("RIGHT", -8, 0)
 	frame.count:SetTextColor(0.35, 0.75, 1.00)
-
-	-- подвал
-	frame.footer = frame:CreateFontString(nil, "ARTWORK")
-	SetFont(frame.footer, 9)
-	frame.footer:SetPoint("BOTTOMLEFT", 7, 6)
-	frame.footer:SetPoint("BOTTOMRIGHT", -7, 6)
-	frame.footer:SetJustifyH("LEFT")
-	frame.footer:SetTextColor(0.55, 0.55, 0.60)
-	frame.footer:SetWordWrap(false)
 
 	-- пульс рамки
 	local pulse = 0
@@ -1684,23 +1637,8 @@ local function Render(now)
 
 	frame.count:SetText(#list > 0 and tostring(#list) or "")
 
-	-- подвал
-	local info = ZONE_INFO[zoneType]
-	local zoneText, zr, zg, zb
-	if info then
-		zoneText, zr, zg, zb = info[1], info[2], info[3], info[4]
-	else
-		zoneText, zr, zg, zb = S.zoneUnknown, 0.6, 0.6, 0.6
-	end
-	local hex = format("%02x%02x%02x", floor(zr * 255 + 0.5), floor(zg * 255 + 0.5), floor(zb * 255 + 0.5))
-	local pvp = UnitIsPVP("player")
-	local pvpText = pvp and S.pvpOn or S.pvpOff
-	local pvpHex = pvp and "ff5050" or "808080"
-	local footerText = Colorize(zoneText, hex) .. "  |  " .. Colorize(pvpText, pvpHex)
-	frame.footer:SetText(footerText)
-
-	-- высота идёт за числом полосок (шапка + список + подвал)
-	frame:SetHeight(52 + min(#list, BAR_SLOTS) * ROW_H)
+	-- высота идёт за числом полосок (шапка + список)
+	frame:SetHeight(32 + min(#list, BAR_SLOTS) * ROW_H)
 end
 
 --============================================================================
