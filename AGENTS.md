@@ -90,6 +90,12 @@ docs/decisions/          — ADR: почему приняты ключевые �
 - окно скрыто в городах (`IsResting`), инстансах и когда врагов нет (`hideWhenEmpty`);
 - в бою окно не скрывается, чтобы secure-панель не «отвязывалась».
 
+Настройки — canvas-страницы в стиле нативных (как Shortest Path Forever):
+крупный заголовок, секции `SettingsListSectionHeaderTemplate`, галочки
+`InterfaceOptionsCheckButtonTemplate`, выпадающие списки `WowStyle1DropdownTemplate`.
+**Каждый фрейм настроек получает уникальное глобальное имя** — у безымянного
+фрейма шаблон не находит `$parent`-регионы, и галочки выглядят пустыми.
+
 ## Проверка перед PR
 
 ```powershell
