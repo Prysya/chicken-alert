@@ -7,6 +7,16 @@
 Перед кодом — спека в `specs/NNNN-короткое-имя.md` по шаблону `specs/TEMPLATE.md`.
 В PR — ссылка на спеку. Значимые решения — отдельным ADR в `docs/decisions/`.
 
+## Release notes
+
+Любое изменение поведения попадает в `CHANGELOG.md`, в раздел `## [Unreleased]`,
+в подходящую подсекцию: `Added`, `Changed`, `Fixed`, `Removed`. Пиши строку
+с точки зрения игрока: что он увидит, а не какой файл поменялся.
+
+`release.ps1` при выпуске версии превращает `[Unreleased]` в раздел
+`## [X.Y.Z] - дата` и создаёт новый пустой `[Unreleased]`. GitHub Actions берёт
+этот раздел в тело GitHub Release. Если `[Unreleased]` пуст — релиз не запустится.
+
 ## Ветки
 
 - **`main`** — стабильная версия, только релизы и теги. Прямой пуш запрещён
@@ -44,8 +54,10 @@ git push -u origin feature/my-change
 .\release.ps1 1.2.0
 ```
 
-Скрипт поднимет версию на `dev`, сделает PR `dev → main`, дождётся CI, смержит,
-поставит тег `v1.2.0` и запушит. GitHub Actions соберёт zip и Release.
+Скрипт поднимет версию на `dev`, перенесёт `[Unreleased]` из `CHANGELOG.md`
+в раздел версии, сделает PR `dev → main`, дождётся CI, смержит,
+поставит тег `v1.2.0` и запушит. GitHub Actions соберёт zip и Release
+с текстом из changelog.
 
 ## Перед PR
 
