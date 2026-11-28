@@ -167,6 +167,23 @@ if GetLocale() == "ruRU" then
 		optSoundEnemy  = "Звук: рядом новый враг",
 		optWarnTargeted  = "Предупреждать, когда вас берут в цель",
 		optSoundTargeted = "Звук: вас взяли в цель",
+		soundPick        = "Звук события",
+		soundPickHint    = "Выберите звук из списка — он сразу проиграется.",
+		soundPlay        = "Прослушать выбранный звук",
+		soundSave        = "Сохранить выбранный звук",
+		soundPlayShort   = "Плей",
+		soundSaveShort   = "Сохранить",
+		soundSaved       = "Звук сохранён.",
+		secWindow        = "Окно",
+		secWhere         = "Где показывать",
+		secMinimap       = "Миникарта",
+		secSounds        = "Звуки событий",
+		secWarnings      = "Предупреждения",
+		secAlert         = "Алерт",
+		secTiming        = "Тайминги",
+		secActions       = "Действия",
+		secStats         = "Учёт",
+		secAbout         = "О дополнении",
 		optFlash       = "Красная вспышка при атаке",
 		optFunny       = "Шуточные заголовки",
 		optShowEmpty   = "Показывать окно, когда пусто",
@@ -290,6 +307,23 @@ else
 		optSoundEnemy  = "Sound: new enemy nearby",
 		optWarnTargeted  = "Warn when someone targets you",
 		optSoundTargeted = "Sound: someone targeted you",
+		soundPick        = "Event sound",
+		soundPickHint    = "Pick a sound from the list; it plays immediately.",
+		soundPlay        = "Play the selected sound",
+		soundSave        = "Save the selected sound",
+		soundPlayShort   = "Play",
+		soundSaveShort   = "Save",
+		soundSaved       = "Sound saved.",
+		secWindow        = "Window",
+		secWhere         = "Where to show",
+		secMinimap       = "Minimap",
+		secSounds        = "Event sounds",
+		secWarnings      = "Warnings",
+		secAlert         = "Alert",
+		secTiming        = "Timings",
+		secActions       = "Actions",
+		secStats         = "Tracking",
+		secAbout         = "About",
 		optFlash       = "Red screen flash on attack",
 		optFunny       = "Funny titles",
 		optShowEmpty   = "Show the window when empty",
@@ -376,6 +410,12 @@ local defaults = {
 	minimap         = true,
 	minimapAngle    = 0.45,
 	sounds          = { attack = true, pvp = false, enemy = false, targeted = true },
+	soundChoices    = {
+		attack   = "RAID_WARNING",
+		pvp      = "MAP_PING",
+		enemy    = "MAP_PING",
+		targeted = "RAID_WARNING",
+	},
 }
 
 local db
@@ -474,15 +514,45 @@ end
 --============================================================================
 --  Звук / вспышка
 --============================================================================
-local function PlaySoundSafe(key, fallback)
-	if SOUNDKIT and SOUNDKIT[key] then
-		if pcall(PlaySound, SOUNDKIT[key]) then
+
+-- Список выбираемых звуков для событий.
+local SOUND_CHOICES = {
+	{ key = "RAID_WARNING", label = "Тревога", file = "Sound\\Interface\\AlarmClockWarning3.ogg" },
+	{ key = "MAP_PING", label = "Пинг", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_MAINMENU_OPTION_CHECKBOX_ON", label = "Щелчок", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_MAINMENU_OPTION_CHECKBOX_OFF", label = "Щелчок 2", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_QUEST_LIST_COMPLETE", label = "Квест готов", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_PLAYER_INVITE", label = "Приглашение", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "LFG_REWARDS", label = "LFG", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "RAID_BOSS_EMOTE_WARNING", label = "Босс", file = "Sound\\Interface\\MapPing.ogg" },
+	{ key = "IG_CHARACTER_INFO_OPEN", label = "Окно", file = "Sound\\Interface\\MapPing.ogg" },
+}
+
+local function SoundChoiceIndex(key)
+	for i = 1, #SOUND_CHOICES do
+		if SOUND_CHOICES[i].key == key then
+			return i
+		end
+	end
+	return 1
+end
+
+local function PlaySoundKey(key)
+	local choice = SOUND_CHOICES[SoundChoiceIndex(key)]
+	if not choice then return end
+	if SOUNDKIT and SOUNDKIT[choice.key] then
+		if pcall(PlaySound, SOUNDKIT[choice.key]) then
 			return
 		end
 	end
-	if fallback and PlaySoundFile then
-		pcall(PlaySoundFile, fallback, "SFX")
+	if PlaySoundFile and choice.file then
+		pcall(PlaySoundFile, choice.file, "SFX")
 	end
+end
+
+local function PlaySoundChoice(which)
+	local key = db and db.soundChoices and db.soundChoices[which]
+	PlaySoundKey(key)
 end
 
 local flashFrame
@@ -629,7 +699,7 @@ local function ScanUnit(unit, now)
 		enemies[key] = entry
 		RefreshEnemyInfo(entry, unit, now, true)
 		if db.sounds.enemy and IsPvPZone(zoneType) then
-			PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+			PlaySoundChoice("enemy")
 		end
 		if db.debug then
 			Print(format("нашёл: %s | юнит %s | класс %s | ур. %s",
@@ -698,7 +768,7 @@ local function ScanUnit(unit, now)
 				local sub = (entry.level and entry.level > 0) and format(S.levelShort, entry.level) or ""
 				ShowBanner("targeted", entry.displayName, sub, entry.classFile)
 				if db.sounds.targeted ~= false then
-					PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+					PlaySoundChoice("targeted")
 				end
 			end
 		elseif okTarget then
@@ -736,7 +806,7 @@ local function ScanUnit(unit, now)
 								ShowBanner("ally", entry.displayName,
 									entry.displayName .. " -> " .. allyName, entry.classFile)
 								if db.sounds.pvp then
-									PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+									PlaySoundChoice("pvp")
 								end
 							end
 						end
@@ -1954,7 +2024,7 @@ local function OnCombatLog()
 			local sub = ChipSub(srcEntry and srcEntry.level, srcEntry and srcEntry.faction)
 			ShowBanner("you", srcDisplay, sub, srcEntry and srcEntry.classFile)
 			if db.sounds.attack then
-				PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+				PlaySoundChoice("attack")
 			end
 			StartFlash()
 			if frame and frame.pulse then
@@ -1970,7 +2040,7 @@ local function OnCombatLog()
 				lastAllyAlert = now
 				ShowBanner("ally", srcDisplay, srcDisplay .. " -> " .. dstDisplay, srcEntry and srcEntry.classFile)
 				if db.sounds.pvp then
-					PlaySoundSafe("MAP_PING", "Sound\\Interface\\MapPing.ogg")
+					PlaySoundChoice("pvp")
 				end
 			end
 			if frame and frame.pulse then
@@ -2117,26 +2187,90 @@ local function BuildOptionsPanel()
 		end
 	end
 
-	local function NewPage(name)
+	--------------------------------------------------------------------------
+	-- Страницы в стиле нативных настроек (как в Shortest Path Forever):
+	-- крупный заголовок, секции, галочки на InterfaceOptionsCheckButtonTemplate.
+	--------------------------------------------------------------------------
+	local PANEL_W = 560
+	local TITLE_Y = 16
+	local HEADER_H = 45
+	local CHECK_H = 28
+	local STEP_H = 34
+	local BUTTON_H = 36
+	local ROW_H = 32
+
+	local uid = 0
+	local function FrameName(prefix)
+		uid = uid + 1
+		return "PrysyaChickenAlert" .. prefix .. uid
+	end
+
+	local function SetTooltip(frame, text)
+		if not text or text == "" then return end
+		frame:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(text, 1, 1, 1, nil, true)
+			GameTooltip:Show()
+		end)
+		frame:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+
+	local function NewPage(name, height)
 		local page = CreateFrame("Frame", nil, UIParent, BT)
 		page.name = name
 		page.refreshers = {}
+		page.rowY = -(TITLE_Y + 32)
+		page:SetSize(PANEL_W, height or 520)
+
+		local title = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightHuge")
+		title:SetPoint("TOPLEFT", TITLE_Y, -TITLE_Y)
+		title:SetText(name)
+
 		page:SetScript("OnShow", function(self)
 			for i = 1, #self.refreshers do
-				self.refreshers[i]()
+				pcall(self.refreshers[i])
 			end
 		end)
 		return page
 	end
 
-	local function NewCheck(page, y, text, get, set)
-		local cb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-		cb:SetSize(24, 24)
-		cb:SetPoint("TOPLEFT", 14, y)
+	local function Next(page, height)
+		local y = page.rowY
+		page.rowY = y - height
+		return y
+	end
 
-		local label = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+	local function Header(page, text)
+		local y = Next(page, HEADER_H)
+		if CreateSettingsListSectionHeaderInitializer then
+			local okFrame, header = pcall(CreateFrame, "Frame", FrameName("Header"), page, "SettingsListSectionHeaderTemplate")
+			if okFrame and header then
+				header:SetPoint("TOPLEFT", 9, y)
+				header:SetPoint("TOPRIGHT", page, "TOPRIGHT", -16, y)
+				header:SetHeight(HEADER_H)
+				local ok = pcall(function()
+					header:Init(CreateSettingsListSectionHeaderInitializer(text))
+				end)
+				if ok then return header end
+				header:Hide()
+			end
+		end
+
+		local label = page:CreateFontString(FrameName("HeaderText"), "ARTWORK", "GameFontNormal")
+		label:SetPoint("TOPLEFT", 16, y - 16)
 		label:SetText(text)
+		return label
+	end
+
+	local function Check(page, label, get, set, tooltip)
+		local cb = CreateFrame("CheckButton", FrameName("Check"), page, "InterfaceOptionsCheckButtonTemplate")
+		cb:SetPoint("TOPLEFT", 14, Next(page, CHECK_H))
+		cb:SetSize(26, 26)
+
+		local text = cb:CreateFontString(FrameName("CheckText"), "ARTWORK", "GameFontNormal")
+		text:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+		text:SetText(label)
+		SetTooltip(cb, tooltip)
 
 		cb:SetScript("OnClick", function(self)
 			set(self:GetChecked() and true or false)
@@ -2144,54 +2278,165 @@ local function BuildOptionsPanel()
 			ApplyBarVisibility()
 			UpdateMinimapButton()
 		end)
-		page.refreshers[#page.refreshers + 1] = function()
+
+		local function refresh()
 			cb:SetChecked(get() and true or false)
 		end
-		return y - 24
+		page.refreshers[#page.refreshers + 1] = refresh
+		refresh()
+		return cb
 	end
 
-	local function NewStepper(page, y, text, minValue, maxValue, step, get, set)
-		local label = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		label:SetPoint("TOPLEFT", 18, y)
-		label:SetText(text)
+	local function Stepper(page, label, minValue, maxValue, step, get, set)
+		local y = Next(page, STEP_H)
 
-		local minus = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-		minus:SetSize(20, 18)
-		minus:SetPoint("TOPLEFT", 340, y + 4)
+		local text = page:CreateFontString(FrameName("StepText"), "ARTWORK", "GameFontNormal")
+		text:SetPoint("TOPLEFT", 16, y - 6)
+		text:SetText(label)
+
+		local minus = CreateFrame("Button", FrameName("StepMinus"), page, "UIPanelButtonTemplate")
+		minus:SetSize(22, 20)
+		minus:SetPoint("TOPLEFT", 320, y - 5)
 		minus:SetText("-")
 
-		local value = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		value:SetPoint("LEFT", minus, "RIGHT", 8, 0)
-		value:SetWidth(36)
+		local value = page:CreateFontString(FrameName("StepValue"), "ARTWORK", "GameFontHighlight")
+		value:SetPoint("LEFT", minus, "RIGHT", 6, 0)
+		value:SetWidth(40)
 		value:SetJustifyH("CENTER")
 
-		local plus = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-		plus:SetSize(20, 18)
-		plus:SetPoint("LEFT", value, "RIGHT", 8, 0)
+		local plus = CreateFrame("Button", FrameName("StepPlus"), page, "UIPanelButtonTemplate")
+		plus:SetSize(22, 20)
+		plus:SetPoint("LEFT", value, "RIGHT", 6, 0)
 		plus:SetText("+")
 
 		local function refresh()
 			value:SetText(tostring(get()))
 		end
+
 		local function bump(delta)
 			local v = get() + delta
 			if v < minValue then v = minValue elseif v > maxValue then v = maxValue end
 			set(v)
 			refresh()
 		end
+
 		minus:SetScript("OnClick", function() bump(-step) end)
 		plus:SetScript("OnClick", function() bump(step) end)
+
 		page.refreshers[#page.refreshers + 1] = refresh
-		return y - 24
+		refresh()
+		return value
 	end
 
-	local function NewButton(page, x, y, text, onClick, width)
-		local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-		button:SetSize(width or 190, 22)
-		button:SetPoint("TOPLEFT", x, y)
-		button:SetText(text)
+	local function Button(page, label, onClick, tooltip, width)
+		local button = CreateFrame("Button", FrameName("Button"), page, "UIPanelButtonTemplate")
+		button:SetSize(width or 190, 24)
+		button:SetPoint("TOPLEFT", 16, Next(page, BUTTON_H))
+		button:SetText(label)
 		button:SetScript("OnClick", onClick)
+		SetTooltip(button, tooltip)
 		return button
+	end
+
+	-- Выбранный звук ещё не сохранён: Save переносит его в db.soundChoices.
+	local soundDraft = {}
+
+	local function DraftFromDB()
+		for _, key in ipairs({ "attack", "pvp", "enemy", "targeted" }) do
+			soundDraft[key] = db.soundChoices[key]
+		end
+	end
+
+	local function SoundRow(page, label, enableKey, eventKey)
+		local y = Next(page, ROW_H)
+
+		local cb = CreateFrame("CheckButton", FrameName("SoundCheck"), page, "InterfaceOptionsCheckButtonTemplate")
+		cb:SetPoint("TOPLEFT", 14, y - 2)
+		cb:SetSize(26, 26)
+
+		local text = cb:CreateFontString(FrameName("SoundCheckText"), "ARTWORK", "GameFontNormal")
+		text:SetPoint("LEFT", cb, "RIGHT", 2, 0)
+		text:SetText(label)
+
+		cb:SetScript("OnClick", function(self)
+			db.sounds[enableKey] = self:GetChecked() and true or false
+			Render()
+		end)
+
+		local function CurrentLabel()
+			local key = soundDraft[eventKey] or db.soundChoices[eventKey]
+			return SOUND_CHOICES[SoundChoiceIndex(key)].label
+		end
+
+		-- Выпадающий список: WowStyle1DropdownTemplate — нативный вид (как в Clique).
+		local ddName = FrameName("SoundDD")
+		local dropdown
+		local created = pcall(function()
+			dropdown = CreateFrame("DropdownButton", ddName, page, "WowStyle1DropdownTemplate")
+		end)
+
+		if created and dropdown then
+			dropdown:SetSize(120, 24)
+			dropdown:SetPoint("TOPLEFT", 276, y + 1)
+			dropdown:SetText(CurrentLabel())
+			SetTooltip(dropdown, S.soundPick .. "\n" .. S.soundPickHint)
+			pcall(function()
+				dropdown:SetupMenu(function(_, root)
+					for _, choice in ipairs(SOUND_CHOICES) do
+						root:CreateRadio(choice.label,
+							function() return soundDraft[eventKey] == choice.key end,
+							function()
+								soundDraft[eventKey] = choice.key
+								dropdown:SetText(choice.label)
+								PlaySoundKey(choice.key)
+							end)
+					end
+				end)
+			end)
+		else
+			-- Фолбэк: кнопка-переключатель, если DropdownButton недоступен.
+			dropdown = CreateFrame("Button", ddName, page, "UIPanelButtonTemplate")
+			dropdown:SetSize(120, 24)
+			dropdown:SetPoint("TOPLEFT", 276, y + 1)
+			dropdown:SetText(CurrentLabel())
+			SetTooltip(dropdown, S.soundPick .. "\n" .. S.soundPickHint)
+			dropdown:SetScript("OnClick", function()
+				local idx = (SoundChoiceIndex(soundDraft[eventKey]) % #SOUND_CHOICES) + 1
+				soundDraft[eventKey] = SOUND_CHOICES[idx].key
+				dropdown:SetText(SOUND_CHOICES[idx].label)
+				PlaySoundKey(SOUND_CHOICES[idx].key)
+			end)
+		end
+
+		local play = CreateFrame("Button", FrameName("SoundPlay"), page, "UIPanelButtonTemplate")
+		play:SetSize(56, 24)
+		play:SetPoint("TOPLEFT", 402, y + 1)
+		play:SetText(S.soundPlayShort)
+		SetTooltip(play, S.soundPlay)
+		play:SetScript("OnClick", function()
+			PlaySoundKey(soundDraft[eventKey] or db.soundChoices[eventKey])
+		end)
+
+		local save = CreateFrame("Button", FrameName("SoundSave"), page, "UIPanelButtonTemplate")
+		save:SetSize(80, 24)
+		save:SetPoint("TOPLEFT", 464, y + 1)
+		save:SetText(S.soundSaveShort)
+		SetTooltip(save, S.soundSave)
+		save:SetScript("OnClick", function()
+			local key = soundDraft[eventKey]
+			if key then
+				db.soundChoices[eventKey] = key
+				PlaySoundKey(key)
+				Print(S.soundSaved)
+			end
+		end)
+
+		local function refresh()
+			cb:SetChecked(db.sounds[enableKey] and true or false)
+			dropdown:SetText(CurrentLabel())
+		end
+		page.refreshers[#page.refreshers + 1] = refresh
+		refresh()
 	end
 
 	local function TestAlert()
@@ -2201,7 +2446,7 @@ local function BuildOptionsPanel()
 			ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
 		if db.sounds.attack then
-			PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg")
+			PlaySoundChoice("attack")
 		end
 		StartFlash()
 		Render()
@@ -2210,46 +2455,44 @@ local function BuildOptionsPanel()
 	--------------------------------------------------------------------------
 	-- Главная категория: About (автор, версия, заметки) — как в Clique
 	--------------------------------------------------------------------------
-	local about = NewPage("Prysya Chicken Alert")
-	about:SetSize(560, 400)
+	local about = NewPage("Prysya Chicken Alert", 420)
 
-	local title = about:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-	title:SetPoint("TOPLEFT", 16, -16)
-	title:SetText("Prysya Chicken Alert")
+	local header = Header(about, S.secAbout)
 
 	local notes = about:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	notes:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-	notes:SetPoint("RIGHT", -32, 0)
+	notes:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 20, -6)
+	notes:SetPoint("RIGHT", -24, 0)
 	notes:SetJustifyH("LEFT")
 	notes:SetText(S.addonNotes)
-
-	local hint = about:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	hint:SetPoint("TOPLEFT", notes, "BOTTOMLEFT", 0, -18)
-	hint:SetText(S.aboutHint)
 
 	local fields = {
 		{ S.fieldAuthor, (getMeta and getMeta("Author")) or "Prysya" },
 		{ S.fieldVersion, (getMeta and getMeta("Version")) or "1.0.0" },
 		{ S.fieldInterface, tostring(select(4, GetBuildInfo())) },
 	}
-	local anchor = hint
+
+	local anchor = notes
 	for i = 1, #fields do
 		local label = about:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
 		label:SetWidth(96)
 		label:SetJustifyH("RIGHT")
-		label:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 4, -16)
+		label:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 4, -12)
 		label:SetText(fields[i][1])
 
 		local value = about:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 		value:SetPoint("LEFT", label, "RIGHT", 8, 0)
-		value:SetPoint("RIGHT", -32, 0)
+		value:SetPoint("RIGHT", -24, 0)
 		value:SetJustifyH("LEFT")
 		value:SetText(tostring(fields[i][2] or "?"))
 
 		anchor = label
 	end
 
-	NewButton(about, 16, -300, S.optShowWindow, function()
+	local showWindow = CreateFrame("Button", FrameName("AboutShow"), about, "UIPanelButtonTemplate")
+	showWindow:SetSize(190, 24)
+	showWindow:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -20)
+	showWindow:SetText(S.optShowWindow)
+	showWindow:SetScript("OnClick", function()
 		db.alwaysOpen = true
 		db.shown = true
 		Render()
@@ -2258,20 +2501,23 @@ local function BuildOptionsPanel()
 	--------------------------------------------------------------------------
 	-- Общие
 	--------------------------------------------------------------------------
-	local general = NewPage(S.pageGeneral)
-	general:SetSize(560, 300)
+	local general = NewPage(S.pageGeneral, 560)
 
-	local y = -14
-	y = NewCheck(general, y, S.optShow, function() return db.shown end, function(v) db.shown = v end)
-	y = NewCheck(general, y, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
-	y = NewCheck(general, y, S.optLock, function() return db.locked end, function(v) db.locked = v end)
-	y = NewCheck(general, y, S.optMinimap, function() return db.minimap ~= false end, function(v) db.minimap = v end)
-	y = NewCheck(general, y, S.optInstances, function() return db.hideInInstances end, function(v) db.hideInInstances = v end)
-	y = NewCheck(general, y, S.optHideCities, function() return db.hideInCities ~= false end, function(v) db.hideInCities = v end)
-	y = NewCheck(general, y, S.optAlwaysOpen, function() return db.alwaysOpen ~= false end, function(v) db.alwaysOpen = v end)
-	y = NewCheck(general, y, S.optHideEmpty, function() return db.hideWhenEmpty ~= false end, function(v) db.hideWhenEmpty = v end)
+	Header(general, S.secWindow)
+	Check(general, S.optShow, function() return db.shown end, function(v) db.shown = v end)
+	Check(general, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
+	Check(general, S.optLock, function() return db.locked end, function(v) db.locked = v end)
+	Check(general, S.optAlwaysOpen, function() return db.alwaysOpen ~= false end, function(v) db.alwaysOpen = v end)
+	Check(general, S.optHideEmpty, function() return db.hideWhenEmpty ~= false end, function(v) db.hideWhenEmpty = v end)
 
-	NewButton(general, 14, y - 12, S.optReset, function()
+	Header(general, S.secWhere)
+	Check(general, S.optHideCities, function() return db.hideInCities ~= false end, function(v) db.hideInCities = v end)
+	Check(general, S.optInstances, function() return db.hideInInstances end, function(v) db.hideInInstances = v end)
+
+	Header(general, S.secMinimap)
+	Check(general, S.optMinimap, function() return db.minimap ~= false end, function(v) db.minimap = v end)
+
+	Button(general, S.optReset, function()
 		if InCombatLockdown() then
 			Print(S.resetCombat)
 			return
@@ -2286,62 +2532,66 @@ local function BuildOptionsPanel()
 	--------------------------------------------------------------------------
 	-- Оповещения
 	--------------------------------------------------------------------------
-	local alerts = NewPage(S.pageAlerts)
-	alerts:SetSize(560, 300)
+	local alerts = NewPage(S.pageAlerts, 560)
+	DraftFromDB()
+	alerts.refreshers[#alerts.refreshers + 1] = DraftFromDB
 
-	y = -14
-	y = NewCheck(alerts, y, S.optSoundAttack, function() return db.sounds.attack end, function(v) db.sounds.attack = v end)
-	y = NewCheck(alerts, y, S.optSoundPvp, function() return db.sounds.pvp end, function(v) db.sounds.pvp = v end)
-	y = NewCheck(alerts, y, S.optSoundEnemy, function() return db.sounds.enemy end, function(v) db.sounds.enemy = v end)
-	y = NewCheck(alerts, y, S.optWarnTargeted, function() return db.warnTargeted ~= false end, function(v) db.warnTargeted = v end)
-	y = NewCheck(alerts, y, S.optSoundTargeted, function() return db.sounds.targeted ~= false end, function(v) db.sounds.targeted = v end)
-	y = NewCheck(alerts, y, S.optFlash, function() return db.flash end, function(v) db.flash = v end)
-	y = NewCheck(alerts, y, S.optFunny, function() return db.funny end, function(v) db.funny = v end)
-	y = NewStepper(alerts, y - 4, S.optAlertTime, 2, 10, 1, function() return db.alertDuration end, function(v) db.alertDuration = v end)
+	Header(alerts, S.secSounds)
+	SoundRow(alerts, S.optSoundAttack, "attack", "attack")
+	SoundRow(alerts, S.optSoundPvp, "pvp", "pvp")
+	SoundRow(alerts, S.optSoundEnemy, "enemy", "enemy")
+	SoundRow(alerts, S.optSoundTargeted, "targeted", "targeted")
 
-	NewButton(alerts, 14, y - 12, S.optTest, TestAlert)
+	Header(alerts, S.secWarnings)
+	Check(alerts, S.optWarnTargeted, function() return db.warnTargeted ~= false end, function(v) db.warnTargeted = v end)
+	Check(alerts, S.optFlash, function() return db.flash end, function(v) db.flash = v end)
+	Check(alerts, S.optFunny, function() return db.funny end, function(v) db.funny = v end)
+
+	Header(alerts, S.secAlert)
+	Stepper(alerts, S.optAlertTime, 2, 10, 1, function() return db.alertDuration end, function(v) db.alertDuration = v end)
+	Button(alerts, S.optTest, TestAlert)
 
 	--------------------------------------------------------------------------
 	-- Поведение
 	--------------------------------------------------------------------------
-	local behavior = NewPage(S.pageBehavior)
-	behavior:SetSize(560, 300)
+	local behavior = NewPage(S.pageBehavior, 420)
 
-	y = -14
-	y = NewStepper(behavior, y, S.optKeep, 3, 30, 1, function() return db.keep end, function(v) db.keep = v end)
-	y = NewStepper(behavior, y, S.optEventKeep, 5, 60, 5, function() return db.eventKeep end, function(v) db.eventKeep = v end)
+	Header(behavior, S.secTiming)
+	Stepper(behavior, S.optKeep, 3, 30, 1, function() return db.keep end, function(v) db.keep = v end)
+	Stepper(behavior, S.optEventKeep, 5, 60, 5, function() return db.eventKeep end, function(v) db.eventKeep = v end)
 
-	NewButton(behavior, 14, y - 12, S.optNameplates, function()
+	Header(behavior, S.secActions)
+	Button(behavior, S.optNameplates, function()
 		SetCvar("nameplateShowEnemies", "1")
 		SetCvar("nameplateShowAll", "1")
 		Print(S.nameplatesOn)
 	end)
-	NewButton(behavior, 214, y - 12, S.optClear, function()
+	Button(behavior, S.optClear, function()
 		wipe(enemies)
 		currentEvent = nil
 		Print(S.cleared)
 		Render()
-	end, 150)
+	end, nil, 150)
 
 	--------------------------------------------------------------------------
 	-- Статистика
 	--------------------------------------------------------------------------
-	local statsPage = NewPage(S.pageStats)
-	statsPage:SetSize(560, 300)
+	local statsPage = NewPage(S.pageStats, 420)
 
-	y = -14
-	y = NewCheck(statsPage, y, S.optStats, function() return db.stats ~= false end, function(v) db.stats = v end)
-	y = NewCheck(statsPage, y, S.optStatsTooltip, function() return db.statsTooltip ~= false end, function(v) db.statsTooltip = v end)
+	Header(statsPage, S.secStats)
+	Check(statsPage, S.optStats, function() return db.stats ~= false end, function(v) db.stats = v end)
+	Check(statsPage, S.optStatsTooltip, function() return db.statsTooltip ~= false end, function(v) db.statsTooltip = v end)
 
 	local statsInfo = statsPage:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	statsInfo:SetPoint("TOPLEFT", 18, y - 8)
+	statsInfo:SetPoint("TOPLEFT", 20, statsPage.rowY - 6)
 	statsPage.refreshers[#statsPage.refreshers + 1] = function()
 		local count = 0
 		for _ in pairs(db.players or {}) do count = count + 1 end
 		statsInfo:SetText(format(S.statsPlayers, count))
 	end
+	statsPage.rowY = statsPage.rowY - 26
 
-	NewButton(statsPage, 14, y - 34, S.optStatsReset, function()
+	Button(statsPage, S.optStatsReset, function()
 		wipe(db.players)
 		Print(S.statsResetDone)
 		for i = 1, #statsPage.refreshers do
@@ -2555,7 +2805,7 @@ local function HandleCommand(msg)
 		local name = myName or UnitName("player") or "Test"
 		ShowBanner("you", name, ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
-		if db.sounds.attack then PlaySoundSafe("RAID_WARNING", "Sound\\Interface\\MapPing.ogg") end
+		if db.sounds.attack then PlaySoundChoice("attack") end
 		StartFlash()
 	elseif cmd == "nameplates" then
 		SetCvar("nameplateShowEnemies", "1")

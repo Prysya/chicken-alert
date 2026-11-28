@@ -18,6 +18,7 @@
 PrysyaChickenAlert.toc   — манифест аддона (Interface 16001, SavedVariables)
 PrysyaChickenAlert.lua   — весь аддон, один файл, без внешних библиотек
 README.md                — описание для пользователей (ru)
+CHANGELOG.md             — release notes: раздел [Unreleased] + история версий
 LICENSE                  — MIT
 AGENTS.md                — этот файл: правила для агентов и разработчиков
 CONTRIBUTING.md          — флоу PR и релиза для людей
@@ -90,6 +91,12 @@ docs/decisions/          — ADR: почему приняты ключевые �
 - окно скрыто в городах (`IsResting`), инстансах и когда врагов нет (`hideWhenEmpty`);
 - в бою окно не скрывается, чтобы secure-панель не «отвязывалась».
 
+Настройки — canvas-страницы в стиле нативных (как Shortest Path Forever):
+крупный заголовок, секции `SettingsListSectionHeaderTemplate`, галочки
+`InterfaceOptionsCheckButtonTemplate`, выпадающие списки `WowStyle1DropdownTemplate`.
+**Каждый фрейм настроек получает уникальное глобальное имя** — у безымянного
+фрейма шаблон не находит `$parent`-регионы, и галочки выглядят пустыми.
+
 ## Проверка перед PR
 
 ```powershell
@@ -116,6 +123,10 @@ lua5.1 -e "assert(loadfile('PrysyaChickenAlert.lua'))"
   (`ADR-NNN-короткое-имя.md`: Status, Date, Context, Decision, Alternatives, Consequences).
 - Старые ADR не удаляются. Решение поменялось — новый ADR со ссылкой на старый.
 - Спеки и ADR пишутся по-русски; заголовки шаблонов не переименовываются.
+- **Release notes ведутся в `CHANGELOG.md`** (формат Keep a Changelog).
+  Каждый PR добавляет строку в `## [Unreleased]` (Added / Changed / Fixed / Removed),
+  с точки зрения игрока. `release.ps1` переносит `[Unreleased]` в раздел версии,
+  workflow берёт его в тело GitHub Release. Пустой `[Unreleased]` — релиз не запускается.
 
 ## Ветки и флоу
 
@@ -138,6 +149,10 @@ lua5.1 -e "assert(loadfile('PrysyaChickenAlert.lua'))"
 
 ## Релиз и версии
 
+**Релизы пачками, а не по каждой микрофиче.** Несколько фич и фиксов копятся в `dev`,
+тестируются, и только потом — один релиз. Пока в `dev` нет значимого набора изменений,
+`release.ps1` не запускаем.
+
 Версионирование — semver `MAJOR.MINOR.PATCH`:
 
 - `PATCH` — фиксы;
@@ -154,18 +169,21 @@ lua5.1 -e "assert(loadfile('PrysyaChickenAlert.lua'))"
 
 1. проверяет, что рабочее дерево чистое;
 2. переключается на `dev`, подтягивает изменения;
-3. меняет `## Version: X.Y.Z` в TOC (UTF-8 без BOM) и коммитит `chore(release): vX.Y.Z`;
-4. пушит `dev`;
-5. создаёт (или переиспользует) PR `dev → main`;
-6. ждёт CI на PR и мержит его;
-7. ставит тег `vX.Y.Z` на `main` и пушит тег;
-8. синхронизирует `dev` с `main`.
+3. требует непустой `## [Unreleased]` в `CHANGELOG.md`;
+4. меняет `## Version: X.Y.Z` в TOC (UTF-8 без BOM);
+5. превращает `[Unreleased]` в `## [X.Y.Z] - дата` и создаёт новый пустой `[Unreleased]`;
+6. коммитит TOC и changelog как `chore(release): vX.Y.Z`, пушит `dev`;
+7. создаёт (или переиспользует) PR `dev → main`, в тело кладёт release notes;
+8. ждёт CI на PR и мержит его;
+9. ставит тег `vX.Y.Z` на `main` и пушит тег;
+10. синхронизирует `dev` с `main`.
 
 Тег `v*` запускает `.github/workflows/release.yml`:
 
 - собирает `PrysyaChickenAlert-vX.Y.Z.zip` (папка `PrysyaChickenAlert/` внутри);
 - подставляет версию из тега в TOC внутри архива;
-- создаёт GitHub Release с архивом и авто-нотами.
+- берёт раздел `## [X.Y.Z]` из `CHANGELOG.md` и создаёт GitHub Release с этим текстом
+  (если раздела нет — фолбэк на авто-ноты).
 
 ## Синхронизация с игрой
 
