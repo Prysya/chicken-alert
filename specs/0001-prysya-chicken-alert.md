@@ -1,6 +1,6 @@
 # 0001 — Prysya Chicken Alert
 
-Status: Partially superseded by 0005 (блок «кто кого» убран, список — полоски) · Date: 2026-11-28
+Status: Partially superseded by 0005 (блок «кто кого» убран, список — полоски) and 0007 (окно только при врагах) · Date: 2026-11-28
 
 ## Problem Statement
 

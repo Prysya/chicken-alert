@@ -143,7 +143,6 @@ if GetLocale() == "ruRU" then
 		optBar         = "Панель целей",
 		optLock        = "Закрепить рамки",
 		optMinimap     = "Иконка у миникарты",
-		optMBB         = "Отдавать иконку в MinimapButtonButton (нужен /reload)",
 		optSoundAttack = "Звук: вас атакуют",
 		optSoundPvp    = "Звук: рядом идёт PvP",
 		optSoundEnemy  = "Звук: рядом новый враг",
@@ -168,11 +167,8 @@ if GetLocale() == "ruRU" then
 		secAbout         = "О дополнении",
 		optFlash       = "Красная вспышка при атаке",
 		optFunny       = "Шуточные заголовки",
-		optShowEmpty   = "Показывать окно, когда пусто",
 		optInstances   = "Отключать в подземельях и на БГ",
 		optHideCities  = "Не показывать в городах и святилищах",
-		optAlwaysOpen  = "Показывать окно всегда в открытом мире",
-		optHideEmpty   = "Скрывать, если врагов рядом нет",
 		optKeep        = "Держать врага в списке, сек",
 		optEventKeep   = "Держать стычку, сек",
 		optAlertTime   = "Длительность алерта, сек",
@@ -193,7 +189,6 @@ if GetLocale() == "ruRU" then
 		fieldInterface = "Интерфейс",
 		addonNotes     = "Анонс петухов, которые начинают бить Орду: кто кого бьёт, HP, враги рядом и кнопки целей.",
 		aboutHint      = "Настройки — в категориях слева: «Общие», «Оповещения», «Поведение».",
-		optShowWindow  = "Показать окно",
 		optClear       = "Очистить список",
 		optMaxRows     = "Максимум строк в списке",
 		pageStats      = "Статистика",
@@ -274,7 +269,6 @@ else
 		optBar         = "Target bar",
 		optLock        = "Lock frames",
 		optMinimap     = "Minimap icon",
-		optMBB         = "Hand the icon to MinimapButtonButton (needs /reload)",
 		optSoundAttack = "Sound: you are attacked",
 		optSoundPvp    = "Sound: nearby PvP",
 		optSoundEnemy  = "Sound: new enemy nearby",
@@ -299,11 +293,8 @@ else
 		secAbout         = "About",
 		optFlash       = "Red screen flash on attack",
 		optFunny       = "Funny titles",
-		optShowEmpty   = "Show the window when empty",
 		optInstances   = "Disable in dungeons and battlegrounds",
 		optHideCities  = "Hide in cities and sanctuaries",
-		optAlwaysOpen  = "Always show the window in the open world",
-		optHideEmpty   = "Hide when no enemies are nearby",
 		optKeep        = "Keep enemies in the list, sec",
 		optEventKeep   = "Keep the fight shown, sec",
 		optAlertTime   = "Alert duration, sec",
@@ -324,7 +315,6 @@ else
 		fieldInterface = "Interface",
 		addonNotes     = "Announces the roosters that start hitting the Horde: who fights whom, HP, nearby enemies and target buttons.",
 		aboutHint      = "Settings are grouped into the categories on the left: General, Alerts, Behavior.",
-		optShowWindow  = "Show the window",
 		optClear       = "Clear the list",
 		optMaxRows     = "Max rows in the list",
 		pageStats      = "Statistics",
@@ -365,8 +355,6 @@ local defaults = {
 	showEmpty       = false,
 	hideInInstances = true,
 	hideInCities    = true,
-	hideWhenEmpty   = true,
-	alwaysOpen      = true,
 	alertAllies     = true,
 	warnTargeted    = true,
 	keep            = 12,   -- сколько секунд держать врага без неймплейта
@@ -1599,16 +1587,10 @@ local function Render(now)
 		return (a.name or "") < (b.name or "")
 	end)
 
-	-- показывать ли окно: только в открытом мире, не в городе
+	-- окно показываем только когда рядом есть враги-игроки
 	local disabled = DisabledContent()
 	local city = (db.hideInCities ~= false) and InCity()
-	local active = (#list > 0) or (now - state.lastSignal) < db.eventKeep
-	local show
-	if db.hideWhenEmpty ~= false then
-		show = db.shown and not disabled and not city and (#list > 0)
-	else
-		show = db.shown and not disabled and not city and (db.alwaysOpen ~= false or active)
-	end
+	local show = db.shown and not disabled and not city and (#list > 0)
 
 	-- в бою не скрываем окно: secure-панель всё равно не скрыть, иначе она «отвяжется»
 	if InCombatLockdown() and db.shown then
@@ -2197,8 +2179,6 @@ local function BuildOptionsPanel()
 	end
 
 	local function TestAlert()
-		db.alwaysOpen = true
-		db.shown = true
 		ShowBanner("you", myName or UnitName("player") or "Test",
 			ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
@@ -2248,12 +2228,8 @@ local function BuildOptionsPanel()
 	local showWindow = CreateFrame("Button", FrameName("AboutShow"), about, "UIPanelButtonTemplate")
 	showWindow:SetSize(190, 24)
 	showWindow:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -20)
-	showWindow:SetText(S.optShowWindow)
-	showWindow:SetScript("OnClick", function()
-		db.alwaysOpen = true
-		db.shown = true
-		Render()
-	end)
+	showWindow:SetText(S.optTest)
+	showWindow:SetScript("OnClick", TestAlert)
 
 	--------------------------------------------------------------------------
 	-- Общие
@@ -2264,8 +2240,6 @@ local function BuildOptionsPanel()
 	Check(general, S.optShow, function() return db.shown end, function(v) db.shown = v end)
 	Check(general, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
 	Check(general, S.optLock, function() return db.locked end, function(v) db.locked = v end)
-	Check(general, S.optAlwaysOpen, function() return db.alwaysOpen ~= false end, function(v) db.alwaysOpen = v end)
-	Check(general, S.optHideEmpty, function() return db.hideWhenEmpty ~= false end, function(v) db.hideWhenEmpty = v end)
 
 	Header(general, S.secWhere)
 	Check(general, S.optHideCities, function() return db.hideInCities ~= false end, function(v) db.hideInCities = v end)
@@ -2460,9 +2434,9 @@ local function DebugPrint()
 		tostring(GetCvarBool("nameplateShowFriendlyPlayers")),
 		tostring(GetCvarValue("nameplateDistance")),
 		tostring(GetCvarValue("nameplateMaxDistance"))))
-	Print(format("окно: %s | alwaysOpen: %s | hideInCities: %s",
+	Print(format("окно: %s | shown: %s | hideInCities: %s",
 		tostring(frame and frame:IsShown()),
-		tostring(db.alwaysOpen ~= false),
+		tostring(db.shown ~= false),
 		tostring(db.hideInCities ~= false)))
 
 	local total = 0
@@ -2516,8 +2490,8 @@ local function DebugPrint()
 				tostring(btn.macro or ""):gsub("\n", " / ")))
 		end
 	end
-	Print(format("окно: %s | всегда: %s | сигнал: %s",
-		tostring(frame and frame:IsShown()), tostring(db.alwaysOpen ~= false),
+	Print(format("окно: %s | включено: %s | сигнал: %s",
+		tostring(frame and frame:IsShown()), tostring(db.shown ~= false),
 		state.lastSignal > 0 and format("%.1f сек назад", GetTime() - state.lastSignal) or "нет"))
 
 	Print("в бою: " .. tostring(InCombatLockdown()) .. " | бар обновится после боя: " .. tostring(barDirty))
@@ -2530,9 +2504,8 @@ local function HandleCommand(msg)
 	rest = rest or ""
 
 	if cmd == "" or cmd == "toggle" then
-		db.alwaysOpen = (db.alwaysOpen == false)
-		db.shown = true
-		Print(db.alwaysOpen and S.shown or S.hidden)
+		db.shown = not db.shown
+		Print(db.shown and S.shown or S.hidden)
 		Render()
 	elseif cmd == "bar" then
 		db.targetBar = not db.targetBar
