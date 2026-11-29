@@ -592,9 +592,9 @@ local guidToUnit = {}
 local knownNames = {}
 
 -- Ассист: враг в бою держал в цели игрока. Пометка живёт 30 секунд,
--- в статистику пишем не чаще раза в минуту на игрока.
+-- в статистику +1 за битву (combatSerial меняется при входе в бой).
 local ASSIST_MARK_TIME = 30
-local ASSIST_COUNT_COOLDOWN = 60
+local combatSerial = 0
 
 local function RefreshEnemyInfo(entry, unit, now, force)
 	if not force and now - (entry.infoAt or 0) < 2 then return end
@@ -834,6 +834,7 @@ local function TrackPlayerDamage(now)
 end
 
 -- Ассист = игрок реально потерял HP, а враг в этот момент держал его в цели.
+-- Счёт +1 за битву: серия боёв, пока игрок не выйдет из боя.
 local function ApplyAssists(now)
 	if not db or db.assists == false then return end
 	local hitAt = state.lastDamageAt
@@ -844,8 +845,8 @@ local function ApplyAssists(now)
 			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
 			if okCombat and inCombat then
 				entry.assistAt = now
-				if now - (entry.assistCountedAt or 0) > ASSIST_COUNT_COOLDOWN then
-					entry.assistCountedAt = now
+				if entry.assistSerial ~= combatSerial then
+					entry.assistSerial = combatSerial
 					local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
 					if statsKey and db.players then
 						local rec = db.players[statsKey]
@@ -1486,7 +1487,7 @@ local function BuildTargetBar()
 		btn.label = btn:CreateFontString(nil, "OVERLAY")
 		SetFont(btn.label, 10)
 		btn.label:SetPoint("LEFT", 6, 0)
-		btn.label:SetWidth(128)
+		btn.label:SetWidth(104)
 		btn.label:SetJustifyH("LEFT")
 		btn.label:SetWordWrap(false)
 		btn.label:SetShadowOffset(1, -1)
@@ -1603,10 +1604,11 @@ local function UpdateTargetBar()
 			local rec = db.players[statsKey]
 			local wins = (rec and rec.kills) or 0
 			local losses = (rec and rec.deaths) or 0
+			local assists = (rec and rec.assists) or 0
 			local level = (entry.level and entry.level > 0) and tostring(entry.level) or "?"
 
-			btn.right:SetText(format("%s   |cff40ff40%d|r  |cff808080/|r  |cffff4040%d|r",
-				level, wins, losses))
+			btn.right:SetText(format("%s   |cff40ff40%d|r|cff808080/|r|cffff4040%d|r   |cffffd200%d|r",
+				level, wins, losses, assists))
 			btn.entry = entry
 		else
 			btn:SetAlpha(0)
@@ -2806,6 +2808,9 @@ events:SetScript("OnEvent", function(_, event, ...)
 			ApplyBarVisibility()
 			UpdateTargetBar()
 		end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		-- новая битва: ассисты снова могут дать +1 каждому врагу
+		combatSerial = combatSerial + 1
 	end
 end)
 
@@ -2821,4 +2826,5 @@ AddEvent("ZONE_CHANGED")
 AddEvent("ZONE_CHANGED_NEW_AREA")
 AddEvent("ZONE_CHANGED_INDOORS")
 AddEvent("PLAYER_REGEN_ENABLED")
+AddEvent("PLAYER_REGEN_DISABLED")
 
