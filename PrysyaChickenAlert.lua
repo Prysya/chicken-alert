@@ -163,6 +163,10 @@ if GetLocale() == "ruRU" then
 		secAlert         = "Алерт",
 		secTiming        = "Тайминги",
 		secActions       = "Действия",
+		secAssists       = "Ассисты",
+		optAssists       = "Помечать тех, кто вас бил",
+		optAssistsHint   = "Красный «!» — враг брал вас в цель в бою. Счёт ассистов — в тултипе.",
+		tipAssists       = "Бил вас (ассисты): %d",
 		secStats         = "Учёт",
 		secAbout         = "О дополнении",
 		optFlash       = "Красная вспышка при атаке",
@@ -289,6 +293,10 @@ else
 		secAlert         = "Alert",
 		secTiming        = "Timings",
 		secActions       = "Actions",
+		secAssists       = "Assists",
+		optAssists       = "Mark players who attacked you",
+		optAssistsHint   = "A red \"!\" means the enemy targeted you in combat. The assist count is in the tooltip.",
+		tipAssists       = "Attacked you (assists): %d",
 		secStats         = "Tracking",
 		secAbout         = "About",
 		optFlash       = "Red screen flash on attack",
@@ -367,6 +375,7 @@ local defaults = {
 	debug           = false,
 	stats           = true,
 	statsTooltip    = true,
+	assists         = true,
 	players         = {},
 	minimap         = true,
 	minimapAngle    = 0.45,
@@ -584,6 +593,11 @@ end
 local guidToUnit = {}
 local knownNames = {}
 
+-- Ассист: враг в бою держал в цели игрока. Пометка живёт 30 секунд,
+-- в статистику пишем не чаще раза в минуту на игрока.
+local ASSIST_MARK_TIME = 30
+local ASSIST_COUNT_COOLDOWN = 60
+
 local function RefreshEnemyInfo(entry, unit, now, force)
 	if not force and now - (entry.infoAt or 0) < 2 then return end
 	entry.infoAt = now
@@ -694,6 +708,27 @@ local function ScanUnit(unit, now)
 		if okTarget and not IsSecret(targetingMe) and targetingMe then
 			entry.targetingMe = now
 			state.lastSignal = now
+
+			-- ассист: враг в бою целится в нас — значит, он с нами дерётся
+			if db.assists ~= false then
+				local okEnemy, enemyFighting = pcall(UnitAffectingCombat, unit)
+				local okPlayer, playerFighting = pcall(UnitAffectingCombat, "player")
+				if okEnemy and okPlayer and enemyFighting and playerFighting then
+					entry.assistAt = now
+					if now - (entry.assistCountedAt or 0) > ASSIST_COUNT_COOLDOWN then
+						entry.assistCountedAt = now
+						local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
+						if statsKey then
+							local rec = db.players[statsKey]
+							if not rec then
+								rec = { kills = 0, deaths = 0, last = 0 }
+								db.players[statsKey] = rec
+							end
+							rec.assists = (rec.assists or 0) + 1
+						end
+					end
+				end
+			end
 
 			if db.warnTargeted ~= false and now - (entry.warnedAt or 0) > 12 then
 				entry.warnedAt = now
@@ -1037,6 +1072,9 @@ local function AddStatsToTooltip(tooltip, data)
 	tooltip:AddLine("Prysya Chicken Alert", 0.56, 0.83, 1.00)
 	tooltip:AddLine(format(S.tipKills, kills), 0.45, 1.00, 0.45)
 	tooltip:AddLine(format(S.tipDeaths, deaths), 1.00, 0.55, 0.55)
+	if db.assists ~= false and (rec.assists or 0) > 0 then
+		tooltip:AddLine(format(S.tipAssists, rec.assists), 1.00, 0.75, 0.25)
+	end
 end
 
 -- ставим хук сразу здесь, не из обработчика ADDON_LOADED
@@ -1466,6 +1504,9 @@ local function BuildTargetBar()
 					GameTooltip:AddLine(" ")
 					GameTooltip:AddLine(format(S.tipKills, rec.kills or 0), 0.45, 1.00, 0.45)
 					GameTooltip:AddLine(format(S.tipDeaths, rec.deaths or 0), 1.00, 0.55, 0.55)
+					if db.assists ~= false and (rec.assists or 0) > 0 then
+						GameTooltip:AddLine(format(S.tipAssists, rec.assists), 1.00, 0.75, 0.25)
+					end
 				end
 				if e.targetingMe then
 					GameTooltip:AddLine(format(S.tipTargeting, floor(GetTime() - e.targetingMe)), 1.00, 0.60, 0.20)
@@ -1536,7 +1577,11 @@ local function UpdateTargetBar()
 		if entry then
 			btn:SetAlpha(1)
 			if not inCombat then btn:EnableMouse(true) end
-			btn.label:SetText(entry.name or "?")
+			local label = entry.name or "?"
+			if db.assists ~= false and entry.assistAt and (GetTime() - entry.assistAt) < ASSIST_MARK_TIME then
+				label = "|cffff4040!|r " .. label
+			end
+			btn.label:SetText(label)
 			btn.label:SetTextColor(ClassColor(entry.classFile))
 
 			local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
@@ -2286,6 +2331,9 @@ local function BuildOptionsPanel()
 	Stepper(behavior, S.optKeep, 3, 30, 1, function() return db.keep end, function(v) db.keep = v end)
 	Stepper(behavior, S.optEventKeep, 5, 60, 5, function() return db.eventKeep end, function(v) db.eventKeep = v end)
 
+	Header(behavior, S.secAssists)
+	Check(behavior, S.optAssists, function() return db.assists ~= false end, function(v) db.assists = v end, S.optAssistsHint)
+
 	Header(behavior, S.secActions)
 	Button(behavior, S.optNameplates, function()
 		SetCvar("nameplateShowEnemies", "1")
@@ -2597,8 +2645,8 @@ local function HandleCommand(msg)
 		local rec = key and db.players[key]
 		Print(format("юнит: %s | ключ: %s", unit, tostring(key or "?")))
 		if rec then
-			Print(format("запись: %s | вы убили: %d | вас убивали: %d",
-				tostring(rec.name or "?"), rec.kills or 0, rec.deaths or 0))
+			Print(format("запись: %s | вы убили: %d | вас убивали: %d | ассисты: %d",
+				tostring(rec.name or "?"), rec.kills or 0, rec.deaths or 0, rec.assists or 0))
 		else
 			Print("записи по этому игроку нет")
 		end
