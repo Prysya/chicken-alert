@@ -165,7 +165,7 @@ if GetLocale() == "ruRU" then
 		secActions       = "Действия",
 		secAssists       = "Ассисты",
 		optAssists       = "Помечать тех, кто вас бил",
-		optAssistsHint   = "Красный «!» — враг брал вас в цель в бою. Счёт ассистов — в тултипе.",
+		optAssistsHint   = "Красный «!» — враг наносил вам урон в бою. Счёт ассистов — в тултипе.",
 		tipAssists       = "Бил вас (ассисты): %d",
 		secStats         = "Учёт",
 		secAbout         = "О дополнении",
@@ -295,7 +295,7 @@ else
 		secActions       = "Actions",
 		secAssists       = "Assists",
 		optAssists       = "Mark players who attacked you",
-		optAssistsHint   = "A red \"!\" means the enemy targeted you in combat. The assist count is in the tooltip.",
+		optAssistsHint   = "A red \"!\" means the enemy damaged you in combat. The assist count is in the tooltip.",
 		tipAssists       = "Attacked you (assists): %d",
 		secStats         = "Tracking",
 		secAbout         = "About",
@@ -578,7 +578,7 @@ end
 --  Состояние
 --============================================================================
 local enemies = {}          -- [guid] = запись о враге
-local state = { lastSignal = 0 }
+local state = { lastSignal = 0, lastDamageAt = 0 }
 
 local function NewEnemy(at)
 	return {
@@ -709,27 +709,6 @@ local function ScanUnit(unit, now)
 			entry.targetingMe = now
 			state.lastSignal = now
 
-			-- ассист: враг в бою целится в нас — значит, он с нами дерётся
-			if db.assists ~= false then
-				local okEnemy, enemyFighting = pcall(UnitAffectingCombat, unit)
-				local okPlayer, playerFighting = pcall(UnitAffectingCombat, "player")
-				if okEnemy and okPlayer and enemyFighting and playerFighting then
-					entry.assistAt = now
-					if now - (entry.assistCountedAt or 0) > ASSIST_COUNT_COOLDOWN then
-						entry.assistCountedAt = now
-						local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
-						if statsKey then
-							local rec = db.players[statsKey]
-							if not rec then
-								rec = { kills = 0, deaths = 0, last = 0 }
-								db.players[statsKey] = rec
-							end
-							rec.assists = (rec.assists or 0) + 1
-						end
-					end
-				end
-			end
-
 			if db.warnTargeted ~= false and now - (entry.warnedAt or 0) > 12 then
 				entry.warnedAt = now
 				local sub = (entry.level and entry.level > 0) and format(S.levelShort, entry.level) or ""
@@ -839,6 +818,47 @@ local function ScanNameplates(now)
 		if not done[unit] and UnitExists(unit) then
 			done[unit] = true
 			ScanUnit(unit, now)
+		end
+	end
+end
+
+-- Урон по игроку: запоминаем момент потери HP, чтобы привязать её к тем, кто целился в нас.
+local lastPlayerHealth
+local DAMAGE_ATTRIBUTION_WINDOW = 2
+
+local function TrackPlayerDamage(now)
+	local hp = UnitHealth("player")
+	if type(hp) ~= "number" then return end
+	if lastPlayerHealth and hp < lastPlayerHealth and UnitAffectingCombat("player") then
+		state.lastDamageAt = now
+	end
+	lastPlayerHealth = hp
+end
+
+-- Ассист = игрок реально потерял HP, а враг в этот момент держал его в цели.
+local function ApplyAssists(now)
+	if not db or db.assists == false then return end
+	local hitAt = state.lastDamageAt
+	if not hitAt or now - hitAt > DAMAGE_ATTRIBUTION_WINDOW then return end
+	for _, entry in pairs(enemies) do
+		local targeted = entry.targetingMe and (now - entry.targetingMe) <= DAMAGE_ATTRIBUTION_WINDOW
+		if targeted and not entry.deadAt then
+			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
+			if okCombat and inCombat then
+				entry.assistAt = now
+				if now - (entry.assistCountedAt or 0) > ASSIST_COUNT_COOLDOWN then
+					entry.assistCountedAt = now
+					local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
+					if statsKey and db.players then
+						local rec = db.players[statsKey]
+						if not rec then
+							rec = { kills = 0, deaths = 0, last = 0 }
+							db.players[statsKey] = rec
+						end
+						rec.assists = (rec.assists or 0) + 1
+					end
+				end
+			end
 		end
 	end
 end
@@ -1842,9 +1862,11 @@ ticker:SetScript("OnUpdate", function(_, elapsed)
 	accumulated = 0
 
 	local now = GetTime()
+	TrackPlayerDamage(now)
 	if not DisabledContent() then
 		ScanNameplates(now)
 	end
+	ApplyAssists(now)
 	Prune(now)
 	Render(now)
 
