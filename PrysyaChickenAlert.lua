@@ -203,7 +203,6 @@ if GetLocale() == "ruRU" then
 		statsResetDone = "Статистика сброшена.",
 		tipKills       = "Вы убили: %d",
 		tipDeaths      = "Вас убивали: %d",
-		tipTargeting   = "Взял вас в цель: %d сек назад",
 		help = {
 			"|cff8fd3ff/chicken|r - показать/скрыть окно",
 			"|cff8fd3ff/chicken bar|r - показать/скрыть панель целей",
@@ -333,7 +332,6 @@ else
 		statsResetDone = "Statistics reset.",
 		tipKills       = "You killed: %d",
 		tipDeaths      = "They killed you: %d",
-		tipTargeting   = "Targeted you %ds ago",
 		help = {
 			"|cff8fd3ff/chicken|r - show/hide the window",
 			"|cff8fd3ff/chicken bar|r - show/hide the target bar",
@@ -1527,9 +1525,6 @@ local function BuildTargetBar()
 					if db.assists ~= false and (rec.assists or 0) > 0 then
 						GameTooltip:AddLine(format(S.tipAssists, rec.assists), 1.00, 0.75, 0.25)
 					end
-				end
-				if e.targetingMe then
-					GameTooltip:AddLine(format(S.tipTargeting, floor(GetTime() - e.targetingMe)), 1.00, 0.60, 0.20)
 				end
 			else
 				GameTooltip:AddLine(S.tipNoTarget, 0.7, 0.7, 0.7)
