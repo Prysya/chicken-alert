@@ -1607,7 +1607,7 @@ local function UpdateTargetBar()
 			local assists = (rec and rec.assists) or 0
 			local level = (entry.level and entry.level > 0) and tostring(entry.level) or "?"
 
-			btn.right:SetText(format("%s   |cff40ff40%d|r|cff808080/|r|cffff4040%d|r   |cffffd200%d|r",
+			btn.right:SetText(format("%s   |cff40ff40%d|r|cff808080/|r|cffff4040%d|r|cff808080/|r|cffffd200%d|r",
 				level, wins, losses, assists))
 			btn.entry = entry
 		else
