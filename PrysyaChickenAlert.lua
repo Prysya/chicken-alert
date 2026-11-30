@@ -1396,6 +1396,9 @@ local function BuildFrame()
 		frame.pulseColor = { r, g, b }
 	end
 	frame:SetScript("OnUpdate", function(self, elapsed)
+		if self.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+			FinishResize()
+		end
 		if (self.moving or self.sizing) and SyncBarToFrame then
 			SyncBarToFrame()
 			if UpdateScrollbar then UpdateScrollbar(lastListCount) end
@@ -1537,6 +1540,7 @@ end
 --============================================================================
 local bar
 local barDirty = false
+local layoutDirty = false
 
 local function TargetMacro(entry)
 	if not entry then return "" end
@@ -1850,7 +1854,11 @@ function Render(now)
 		return
 	end
 
-	frame.footer:SetText(format(S.footerInfo, #list, db.range or 60))
+	local shownCount = #list
+	if InCombatLockdown() and combatView then
+		shownCount = #combatView.list
+	end
+	frame.footer:SetText(format(S.footerInfo, shownCount, db.range or 60))
 end
 
 --============================================================================
@@ -2312,6 +2320,7 @@ local function BuildOptionsPanel()
 		db.rowHeight = v
 		if InCombatLockdown() then
 			barDirty = true
+			layoutDirty = true
 		else
 			ApplyLayout()
 			Render()
@@ -2843,6 +2852,10 @@ events:SetScript("OnEvent", function(_, event, ...)
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		combatView = nil
+		if layoutDirty then
+			layoutDirty = false
+			ApplyLayout()
+		end
 		SyncBarToFrame()
 		if barDirty then
 			ApplyBarVisibility()
