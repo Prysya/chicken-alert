@@ -1133,6 +1133,8 @@ local MIN_W, MAX_W = 190, 460
 local BAR_POOL = 24         -- максимум строк (пул secure-кнопок)
 local scrollOffset = 0
 local lastListCount = 0
+local lastList = {}
+local combatView
 
 local function RowHeight()
 	return max(14, min(28, (db and db.rowHeight) or ROW_H))
@@ -1230,6 +1232,7 @@ local function BuildFrame()
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
+	frame:SetResizable(true)
 	frame:EnableMouse(true)
 	frame:EnableMouseWheel(true)
 	frame:RegisterForDrag("LeftButton")
@@ -1343,13 +1346,7 @@ local function BuildFrame()
 	local x2 = 0.1 * 7 / 17
 	line2:SetTexCoord(0.05 - x2, 0.5, 0.05, 0.5 + x2, 0.05, 0.5 - x2, 0.5 + x2, 0.5)
 
-	grip:SetScript("OnMouseDown", function()
-		if InCombatLockdown() then return end
-		if db.locked then return end
-		frame.sizing = true
-		frame:StartSizing("BOTTOMRIGHT")
-	end)
-	grip:SetScript("OnMouseUp", function()
+	local function FinishResize()
 		if not frame.sizing then return end
 		frame:StopMovingOrSizing()
 		frame.sizing = false
@@ -1363,6 +1360,17 @@ local function BuildFrame()
 		db.height = floor(h + 0.5)
 		ApplyLayout()
 		Render()
+	end
+
+	grip:SetScript("OnMouseDown", function()
+		if InCombatLockdown() then return end
+		if db.locked then return end
+		frame.sizing = true
+		frame:StartSizing("BOTTOMRIGHT")
+	end)
+	grip:SetScript("OnMouseUp", FinishResize)
+	frame:SetScript("OnMouseUp", function()
+		if frame.sizing then FinishResize() end
 	end)
 	frame.grip = grip
 
@@ -1710,7 +1718,7 @@ function UpdateScrollbar(count)
 		sb:Hide()
 		return
 	end
-	local rows = WindowRows()
+	local rows = (InCombatLockdown() and combatView and combatView.rows) or WindowRows()
 	if count <= rows then
 		sb:Hide()
 		return
@@ -1738,15 +1746,27 @@ local function UpdateTargetBar()
 	if not bar then return end
 	local inCombat = InCombatLockdown()
 	if not inCombat then barDirty = false end
-	local list = CollectTargets()
+	local list, rows, offset
+	if inCombat then
+		if not combatView then
+			combatView = { list = lastList, offset = scrollOffset, rows = WindowRows() }
+		end
+		list = combatView.list
+		rows = combatView.rows
+		offset = combatView.offset
+	else
+		list = CollectTargets()
+		lastList = list
+		rows = WindowRows()
+		local maxOff = max(0, #list - rows)
+		if scrollOffset > maxOff then scrollOffset = maxOff end
+		offset = scrollOffset
+	end
 	lastListCount = #list
-	local rows = WindowRows()
-	local maxOff = max(0, #list - rows)
-	if scrollOffset > maxOff then scrollOffset = maxOff end
 	local labelW = max(40, bar:GetWidth() - 100)
 	for i = 1, BAR_POOL do
 		local btn = bar.buttons[i]
-		local entry = (i <= rows) and list[scrollOffset + i] or nil
+		local entry = (i <= rows) and list[offset + i] or nil
 		if not inCombat then
 			local macro = TargetMacro(entry)
 			if btn.macro ~= macro then
@@ -2290,8 +2310,12 @@ local function BuildOptionsPanel()
 	end)
 	Stepper(general, S.optRowHeight, 14, 28, 1, function() return db.rowHeight or 16 end, function(v)
 		db.rowHeight = v
-		ApplyLayout()
-		Render()
+		if InCombatLockdown() then
+			barDirty = true
+		else
+			ApplyLayout()
+			Render()
+		end
 	end)
 
 	Header(general, S.secWhere)
@@ -2818,6 +2842,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		UpdateZone()
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		combatView = nil
 		SyncBarToFrame()
 		if barDirty then
 			ApplyBarVisibility()
