@@ -349,6 +349,7 @@ local defaults = {
 	stats           = true,
 	statsTooltip    = true,
 	assists         = true,
+	battleSerial    = 0,
 	players         = {},
 	minimap         = true,
 	minimapAngle    = 0.45,
@@ -387,10 +388,6 @@ local function InitDB()
 		if type(key) == "string" and key:find("^Player%-") then
 			db.players[key] = nil
 		end
-	end
-	-- серийник битвы живёт только в текущей сессии; в БД он не должен мешать
-	for _, rec in pairs(db.players) do
-		rec.assistSerial = nil
 	end
 end
 
@@ -571,9 +568,8 @@ local guidToUnit = {}
 local knownNames = {}
 
 -- Ассист: враг в бою держал в цели игрока. Пометка живёт 30 секунд,
--- в статистику +1 за битву (combatSerial меняется при входе в бой).
+-- в статистику +1 за битву (db.battleSerial растёт при входе в бой).
 local ASSIST_MARK_TIME = 30
-local combatSerial = 0
 local ATTACK_ALERT_COOLDOWN = 8
 local lastAttackAlertAt = 0
 local PlayerRecord -- определена ниже, в блоке статистики
@@ -809,7 +805,7 @@ local DAMAGE_ATTRIBUTION_WINDOW = 2
 -- Ассист = здоровье игрока изменилось, а враг в этот момент держал его в цели.
 -- Счёт +1 за битву: серия боёв, пока игрок не выйдет из боя.
 local function ApplyAssists(now)
-	if not db or db.assists == false then return end
+	if not db then return end
 	local hitAt = state.lastHealthEventAt
 	if not hitAt or now - hitAt > DAMAGE_ATTRIBUTION_WINDOW then return end
 	for _, entry in pairs(enemies) do
@@ -817,15 +813,7 @@ local function ApplyAssists(now)
 		if targeted and not entry.deadAt then
 			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
 			if okCombat and inCombat then
-				entry.assistAt = now
-				-- серийник битвы хранится в записи игрока: переживает пропажу неймплейта
-				local rec = PlayerRecord(entry.name, entry.surname)
-				if rec and rec.assistSerial ~= combatSerial then
-					rec.assistSerial = combatSerial
-					rec.assists = (rec.assists or 0) + 1
-				end
-
-				-- тот же сигнал — алерт «вас атакуют» (баннер, звук, вспышка)
+				-- алерт «вас атакуют» не зависит от галочки ассистов
 				if now - lastAttackAlertAt > ATTACK_ALERT_COOLDOWN then
 					lastAttackAlertAt = now
 					local sub = (entry.level and entry.level > 0) and format(S.levelShort, entry.level) or ""
@@ -836,6 +824,16 @@ local function ApplyAssists(now)
 						PlaySoundChoice("attack")
 					end
 					StartFlash()
+				end
+
+				if db.assists ~= false then
+					entry.assistAt = now
+					-- номер битвы хранится в БД и не сбрасывается: переживает /reload
+					local rec = PlayerRecord(entry.name, entry.surname)
+					if rec and rec.assistSerial ~= (db.battleSerial or 0) then
+						rec.assistSerial = db.battleSerial or 0
+						rec.assists = (rec.assists or 0) + 1
+					end
 				end
 			end
 		end
@@ -1571,20 +1569,13 @@ local function UpdateTargetBar()
 	if inCombat then barDirty = true end
 end
 
-local function AnyLiveEnemies()
-	for _, entry in pairs(enemies) do
-		if not entry.deadAt then return true end
-	end
-	return false
-end
-
 local function ApplyBarVisibility()
 	if not bar then return end
 	if InCombatLockdown() then
 		barDirty = true
 		return
 	end
-	local show = (db.targetBar and db.shown and not DisabledContent() and not InCity() and AnyLiveEnemies()) and true or false
+	local show = (db.targetBar and db.shown and not DisabledContent() and not InCity()) and true or false
 	bar:SetShown(show)
 end
 
@@ -2598,8 +2589,8 @@ events:SetScript("OnEvent", function(_, event, ...)
 			UpdateTargetBar()
 		end
 	elseif event == "PLAYER_REGEN_DISABLED" then
-		-- новая битва: ассисты снова могут дать +1 каждому врагу
-		combatSerial = combatSerial + 1
+		-- новая битва: номер растёт и сохраняется, ассисты снова дают +1
+		db.battleSerial = (db.battleSerial or 0) + 1
 	elseif event == "UNIT_HEALTH" then
 		-- HP в бою секретное, поэтому ловим сам факт изменения здоровья
 		local unit = ...

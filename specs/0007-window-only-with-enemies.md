@@ -21,7 +21,7 @@ Status: Accepted · Date: 2026-11-28
 2. As a player, I want the window to disappear as soon as the last enemy leaves, so that I don't see an empty frame.
 3. As a player, I want no confusing show/hide toggles in settings, so that the behavior is obvious.
 4. As a player, I want the master on/off switch to still work, so that I can disable the window completely.
-5. As a player, I want the target bar to stay hidden with the window, so that no invisible protected frames float around.
+5. As a player, I want empty target slots to stay invisible, so that no protected frames show on screen.
 
 ## Implementation Decisions
 
@@ -29,9 +29,9 @@ Status: Accepted · Date: 2026-11-28
   Ветки `hideWhenEmpty` / `alwaysOpen` и `active` удалены.
 - Окно не protected: его можно показывать и скрывать в бою. Поэтому принудительный
   показ в бою убран — раньше из-за него окно всплывало в бою с мобом без игроков.
-- Панель целей — отдельная secure-рамка: её нельзя прятать в бою. Вне боя
-  `ApplyBarVisibility` скрывает её вместе с окном, когда врагов нет; в бою она
-  остаётся показанной, но пустые строки `alpha 0`.
+- Панель целей — отдельная secure-рамка, её нельзя прятать в бою. В открытом мире
+  она всегда показана, пустые строки `alpha 0`; это гарантирует, что новая цель
+  появится в бою без Show/Hide. Скрывается только мастер-выключателем вне боя.
 - Из настроек убраны «Показывать окно всегда в открытом мире» и
   «Скрывать, если врагов рядом нет»; ключи `alwaysOpen` / `hideWhenEmpty`
   удалены из defaults и больше не читаются.
@@ -40,8 +40,9 @@ Status: Accepted · Date: 2026-11-28
 
 ## Testing Decisions
 
-- В открытом мире без врагов окно и панель целей скрыты.
-- Появился враг — окно показалось; ушёл последний — скрылось.
+- В открытом мире без врагов окно скрыто; панель целей может оставаться показанной,
+  но все строки прозрачные.
+- Появился враг в бою — строки панели становятся видимыми без Show/Hide панели.
 - В бою с мобом без врагов-игроков окно не появляется.
 - В городе и в инстансе окно скрыто даже при врагах.
 - `/chicken` скрывает/показывает окно (пока есть враги).
