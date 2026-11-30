@@ -70,7 +70,7 @@ body:
     id: other
     attributes:
       label: Другие аддоны
-      description: ElvUI, Spy, MinimapButtonButton и т.п.
+      description: ElvUI, MinimapButtonButton и т.п.
 
   - type: textarea
     id: screenshots

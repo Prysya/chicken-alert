@@ -22,7 +22,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
 
           mkdir -p "dist/$NAME"
-          cp "$NAME.lua" "$NAME.toc" README.md "dist/$NAME/"
+          cp -r "$NAME.lua" "$NAME.toc" README.md CHANGELOG.md Textures "dist/$NAME/"
 
           # версия в TOC берётся из тега (v1.2.3 -> 1.2.3)
           sed -i "s/^## Version:.*/## Version: ${TAG#v}/" "dist/$NAME/$NAME.toc"
@@ -34,6 +34,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.zip \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          NOTES="release-notes.md"
+          : > "$NOTES"
+
+          # Раздел CHANGELOG.md для этой версии — тело релиза.
+          if [ -f CHANGELOG.md ]; then
+            awk -v heading="## [${VERSION}]" '
+              index($0, heading) == 1 { inside = 1; next }
+              inside && /^## \[/ { exit }
+              inside { print }
+            ' CHANGELOG.md > "$NOTES"
+          fi
+
+          if [ -s "$NOTES" ]; then
+            gh release create "$TAG" dist/*.zip \
+              --title "$TAG" \
+              --notes-file "$NOTES"
+          else
+            echo "No CHANGELOG section for $VERSION, falling back to generated notes."
+            gh release create "$TAG" dist/*.zip \
+              --title "$TAG" \
+              --generate-notes
+          fi

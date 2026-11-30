@@ -18,8 +18,12 @@ Accepted
 - Главная категория «Prysya Chicken Alert» — страница About: название, описание,
   автор/версия/интерфейс из TOC (`GetAddOnMetadata`), кнопка «Показать окно».
 - Подкатегории: «Общие», «Оповещения», «Поведение», «Статистика».
-- Виджеты — стандартные (`UICheckButtonTemplate`, `UIPanelButtonTemplate`),
-  без AceConfig.
+- Виджеты — стандартные (`InterfaceOptionsCheckButtonTemplate`,
+  `UIPanelButtonTemplate`, `SettingsListSectionHeaderTemplate`,
+  `DropdownButton` + `WowStyle1DropdownTemplate`), без AceConfig.
+- Все фреймы настроек создаются **с уникальным глобальным именем**.
+  Безымянный фрейм ломает `$parent`-регионы шаблонов: галочка рисуется, но её
+  текстура и подпись не находятся, и страница выглядит как «ни одной галочки».
 - Регистрация обёрнута в `pcall`; если Settings недоступен — фолбэк на
   `InterfaceOptions_AddCategory`.
 
@@ -38,6 +42,8 @@ Accepted
 ## Consequences
 
 - Автор/версия всегда совпадают с TOC.
+- Страницы настроек выглядят как нативные: крупный заголовок, секции, галочки
+  `InterfaceOptionsCheckButtonTemplate`, ровные отступы.
 - Часть настроек применяется сразу, часть — по `/reload` (иконка миникарты, имя кнопки
   для MinimapButtonButton).
 - При смене API Settings достаточно поправить регистрацию в одном месте.
