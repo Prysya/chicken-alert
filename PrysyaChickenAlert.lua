@@ -1124,6 +1124,7 @@ local ApplyLayout
 local UpdateScrollbar
 local ScrollBy
 local Render
+local OpenOptions
 local ROW_H   = 16          -- базовая высота строки, если настройка ещё не создана
 local HEADER_H = 20
 local ROWS_TOP = 26         -- шапка + отступ
@@ -1134,7 +1135,7 @@ local scrollOffset = 0
 local lastListCount = 0
 
 local function RowHeight()
-	return max(12, min(28, (db and db.rowHeight) or ROW_H))
+	return max(14, min(28, (db and db.rowHeight) or ROW_H))
 end
 
 local function WindowWidth()
@@ -1352,11 +1353,14 @@ local function BuildFrame()
 		if not frame.sizing then return end
 		frame:StopMovingOrSizing()
 		frame.sizing = false
-		local w = max(MIN_W, min(MAX_W, frame:GetWidth()))
 		local rowH = RowHeight()
-		local rows = max(1, min(BAR_POOL, floor((frame:GetHeight() - ROWS_TOP - FOOTER_H) / rowH)))
+		local minH = ROWS_TOP + rowH + FOOTER_H
+		local maxH = ROWS_TOP + BAR_POOL * rowH + FOOTER_H
+		local w = max(MIN_W, min(MAX_W, frame:GetWidth()))
+		local h = max(minH, min(maxH, frame:GetHeight()))
 		db.width = floor(w + 0.5)
-		db.height = ROWS_TOP + rows * rowH + FOOTER_H
+		-- db.height — желаемая высота до снапа, чтобы смена rowHeight не теряла строки
+		db.height = floor(h + 0.5)
 		ApplyLayout()
 		Render()
 	end)
@@ -1663,7 +1667,6 @@ function ApplyLayout()
 	local rows = WindowRows()
 	local h = ROWS_TOP + rows * rowH + FOOTER_H
 	db.width = w
-	db.height = h
 	frame:SetSize(w, h)
 	if frame.SetResizeBounds then
 		pcall(frame.SetResizeBounds, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H, MAX_W, ROWS_TOP + BAR_POOL * 28 + FOOTER_H)
@@ -1863,7 +1866,7 @@ local minimapButton
 local MINIMAP_RADIUS = 80
 local optionsPanel, optionsCategoryID
 local optionsBuilt = false
-local UpdateMinimapButton, OpenOptions
+local UpdateMinimapButton
 local SetCvar
 
 local function PlaceMinimapButton(angle)
@@ -2281,7 +2284,10 @@ local function BuildOptionsPanel()
 	Header(general, S.secWindow)
 	Check(general, S.optShow, function() return db.shown end, function(v) db.shown = v end)
 	Check(general, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
-	Check(general, S.optLock, function() return db.locked end, function(v) db.locked = v end)
+	Check(general, S.optLock, function() return db.locked end, function(v)
+		db.locked = v
+		if frame and frame.UpdateLock then frame.UpdateLock() end
+	end)
 	Stepper(general, S.optRowHeight, 14, 28, 1, function() return db.rowHeight or 16 end, function(v)
 		db.rowHeight = v
 		ApplyLayout()
@@ -2567,9 +2573,11 @@ local function HandleCommand(msg)
 		Print(db.targetBar and S.barOn or S.barOff)
 	elseif cmd == "lock" then
 		db.locked = true
+		if frame and frame.UpdateLock then frame.UpdateLock() end
 		Print(S.locked)
 	elseif cmd == "unlock" then
 		db.locked = false
+		if frame and frame.UpdateLock then frame.UpdateLock() end
 		Print(S.unlocked)
 	elseif cmd == "sound" then
 		local which = rest:lower()
