@@ -13,30 +13,10 @@
 
 local addonName, ns = ...
 
-local band   = (bit and bit.band) or (bit32 and bit32.band) or function() return 0 end
 local format = string.format
 local floor  = math.floor
 local min    = math.min
 local max    = math.max
-
---============================================================================
---  Флаги боевого лога
---============================================================================
-local CL = {
-	MINE           = COMBATLOG_OBJECT_AFFILIATION_MINE      or 0x00000001,
-	PARTY          = COMBATLOG_OBJECT_AFFILIATION_PARTY     or 0x00000002,
-	RAID           = COMBATLOG_OBJECT_AFFILIATION_RAID      or 0x00000004,
-	FRIENDLY       = COMBATLOG_OBJECT_REACTION_FRIENDLY     or 0x00000010,
-	HOSTILE        = COMBATLOG_OBJECT_REACTION_HOSTILE      or 0x00000040,
-	CONTROL_PLAYER = COMBATLOG_OBJECT_CONTROL_PLAYER        or 0x00000100,
-	TYPE_PLAYER    = COMBATLOG_OBJECT_TYPE_PLAYER           or 0x00000400,
-	TYPE_PET       = COMBATLOG_OBJECT_TYPE_PET              or 0x00001000,
-	TYPE_GUARDIAN  = COMBATLOG_OBJECT_TYPE_GUARDIAN         or 0x00002000,
-}
-
-local function has(flags, flag)
-	return band(flags or 0, flag) ~= 0
-end
 
 --============================================================================
 --  Мелкие утилиты
@@ -174,7 +154,6 @@ if GetLocale() == "ruRU" then
 		optInstances   = "Отключать в подземельях и на БГ",
 		optHideCities  = "Не показывать в городах и святилищах",
 		optKeep        = "Держать врага в списке, сек",
-		optEventKeep   = "Держать стычку, сек",
 		optAlertTime   = "Длительность алерта, сек",
 		optTest        = "Проверить алерт",
 		optNameplates  = "Включить неймплейты",
@@ -303,7 +282,6 @@ else
 		optInstances   = "Disable in dungeons and battlegrounds",
 		optHideCities  = "Hide in cities and sanctuaries",
 		optKeep        = "Keep enemies in the list, sec",
-		optEventKeep   = "Keep the fight shown, sec",
 		optAlertTime   = "Alert duration, sec",
 		optTest        = "Test the alert",
 		optNameplates  = "Enable nameplates",
@@ -361,10 +339,8 @@ local defaults = {
 	showEmpty       = false,
 	hideInInstances = true,
 	hideInCities    = true,
-	alertAllies     = true,
 	warnTargeted    = true,
 	keep            = 12,   -- сколько секунд держать врага без неймплейта
-	eventKeep       = 20,   -- сколько секунд держать последнюю стычку
 	maxRows         = 5,
 	alertDuration   = 4,
 	flash           = true,
@@ -595,6 +571,7 @@ local knownNames = {}
 -- в статистику +1 за битву (combatSerial меняется при входе в бой).
 local ASSIST_MARK_TIME = 30
 local combatSerial = 0
+local PlayerRecord -- определена ниже, в блоке статистики
 
 local function RefreshEnemyInfo(entry, unit, now, force)
 	if not force and now - (entry.infoAt or 0) < 2 then return end
@@ -836,17 +813,11 @@ local function ApplyAssists(now)
 			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
 			if okCombat and inCombat then
 				entry.assistAt = now
-				if entry.assistSerial ~= combatSerial then
-					entry.assistSerial = combatSerial
-					local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
-					if statsKey and db.players then
-						local rec = db.players[statsKey]
-						if not rec then
-							rec = { kills = 0, deaths = 0, last = 0 }
-							db.players[statsKey] = rec
-						end
-						rec.assists = (rec.assists or 0) + 1
-					end
+				-- серийник битвы хранится в записи игрока: переживает пропажу неймплейта
+				local rec = PlayerRecord(entry.name, entry.surname)
+				if rec and rec.assistSerial ~= combatSerial then
+					rec.assistSerial = combatSerial
+					rec.assists = (rec.assists or 0) + 1
 				end
 			end
 		end
@@ -919,17 +890,13 @@ end
 --============================================================================
 --  Статистика: убийства / смерти по игрокам
 --============================================================================
-local lastAttackerGUID, lastAttackerAt = nil, 0
-local lastKillGUID, lastKillAt = nil, 0
-local lastHitByMe = {}
-
 local function NameKeyOf(name, surname)
 	if not name or name == "" then return nil end
 	if surname and surname ~= "" then return name .. "-" .. surname end
 	return name
 end
 
-local function PlayerRecord(name, surname)
+function PlayerRecord(name, surname)
 	if not db then return nil end
 	local key = NameKeyOf(name, surname)
 	if not key then return nil end
@@ -1022,9 +989,6 @@ local function OnPlayerDead()
 			end
 			return
 		end
-		if not guid and not hadRecap and lastAttackerGUID and (GetTime() - lastAttackerAt) < 20 then
-			guid = lastAttackerGUID
-		end
 		if not guid then return end
 
 		local rec = RecordForGUID(guid)
@@ -1033,28 +997,6 @@ local function OnPlayerDead()
 		rec.last = GetTime()
 	end
 	resolve()
-end
-
--- Событие PARTY_KILL на Forever: (attackerGUID, targetGUID).
-local function OnPartyKill(attackerGUID, targetGUID)
-	if not db or db.stats == false then return end
-	if DisabledContent() then return end
-	if not attackerGUID or not targetGUID then return end
-	if IsSecret(attackerGUID) or IsSecret(targetGUID) then return end
-
-	attackerGUID, targetGUID = tostring(attackerGUID), tostring(targetGUID)
-	local mine = attackerGUID == UnitGUID("player") or attackerGUID == UnitGUID("pet")
-	if not mine then return end
-	if not targetGUID:find("^Player%-") then return end
-
-	local now = GetTime()
-	if lastKillGUID == targetGUID and now - lastKillAt < 2 then return end
-	lastKillGUID, lastKillAt = targetGUID, now
-
-	local rec = RecordForGUID(targetGUID)
-	if not rec then return end
-	rec.kills = (rec.kills or 0) + 1
-	rec.last = now
 end
 
 local statsTooltipHooked = false
@@ -1152,7 +1094,6 @@ end
 local frame
 local SyncBarToFrame
 local ROW_H   = 16
-local MAX_ROWS = 5
 
 local function ChipSub(level, faction)
 	local parts = {}
@@ -1612,13 +1553,20 @@ local function UpdateTargetBar()
 	if inCombat then barDirty = true end
 end
 
+local function AnyLiveEnemies()
+	for _, entry in pairs(enemies) do
+		if not entry.deadAt then return true end
+	end
+	return false
+end
+
 local function ApplyBarVisibility()
 	if not bar then return end
 	if InCombatLockdown() then
 		barDirty = true
 		return
 	end
-	local show = (db.targetBar and db.shown and not DisabledContent() and not InCity()) and true or false
+	local show = (db.targetBar and db.shown and not DisabledContent() and not InCity() and AnyLiveEnemies()) and true or false
 	bar:SetShown(show)
 end
 
@@ -1658,184 +1606,6 @@ local function Render(now)
 
 	-- высота идёт за числом полосок (шапка + список)
 	frame:SetHeight(32 + min(#list, BAR_SLOTS) * ROW_H)
-end
-
---============================================================================
---  Боевой лог
---============================================================================
-local lastAttack = { guid = nil, at = 0 }
-local lastAllyAlert = 0
-local lastPair = { key = nil, at = 0 }
-
-local function LogName(guid, name)
-	local unit = guid and guidToUnit[guid]
-	local entry
-	if unit then
-		local n, s = NameParts(unit)
-		entry = n and enemies[NameKeyFor(n, s)]
-	end
-	if entry and entry.displayName then
-		return entry.displayName, entry.name, entry.surname
-	end
-	if name and name ~= "" and not IsSecret(name) then
-		return name, name, nil
-	end
-	return S.unknown, nil, nil
-end
-
-local function OnCombatLog()
-	if not db then return end
-	if DisabledContent() then return end
-
-	local _, subevent, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags = CombatLogGetCurrentEventInfo()
-	if not subevent then return end
-	if IsSecret(srcGUID) or IsSecret(dstGUID) then return end
-
-	local now = GetTime()
-
-	-- мои удары по игрокам: по ним засчитываем килл, когда цель умирает
-	local myPet = UnitGUID("pet")
-	if dstGUID and (srcGUID == MY_GUID or (myPet and srcGUID == myPet))
-		and has(dstFlags or 0, CL.TYPE_PLAYER) then
-		lastHitByMe[dstGUID] = now
-	end
-
-	if subevent == "UNIT_DIED" then
-		if dstGUID and lastHitByMe[dstGUID] and (now - lastHitByMe[dstGUID]) < 10 then
-			OnPartyKill(MY_GUID, dstGUID)
-			lastHitByMe[dstGUID] = nil
-		end
-		return
-	end
-	if subevent == "PARTY_KILL" then
-		OnPartyKill(srcGUID, dstGUID)
-		return
-	end
-
-	if not (subevent:find("DAMAGE", 1, true) or subevent:find("MISSED", 1, true)) then
-		return
-	end
-	if not srcGUID or not dstGUID or srcGUID == dstGUID then return end
-
-	srcFlags = srcFlags or 0
-	dstFlags = dstFlags or 0
-
-	-- источник: игрок или пет/страж игрока
-	local srcIsPlayer = has(srcFlags, CL.TYPE_PLAYER)
-	local srcIsPet = has(srcFlags, CL.CONTROL_PLAYER)
-		and (has(srcFlags, CL.TYPE_PET) or has(srcFlags, CL.TYPE_GUARDIAN))
-	if not (srcIsPlayer or srcIsPet) then return end
-
-	-- цель: игрок (или его пет), либо что-то наше
-	local dstIsPlayer = has(dstFlags, CL.TYPE_PLAYER) or has(dstFlags, CL.TYPE_PET)
-	local dstMine = has(dstFlags, CL.MINE)
-	if not (dstIsPlayer or dstMine) then return end
-
-	-- друг по нам не бьёт
-	if has(srcFlags, CL.FRIENDLY) then return end
-	local srcGroup = has(srcFlags, CL.MINE) or has(srcFlags, CL.PARTY) or has(srcFlags, CL.RAID)
-	if srcGroup then return end
-
-	local mine = dstMine or dstGUID == MY_GUID
-
-	-- запоминаем, кто нас бьёт (пригодится, если смерть не попадёт в death recap)
-	if mine and srcIsPlayer and srcGUID ~= MY_GUID then
-		lastAttackerGUID = srcGUID
-		lastAttackerAt = now
-	end
-
-	local srcDisplay = LogName(srcGUID, srcName)
-	local srcUnit = guidToUnit[srcGUID]
-	local srcEntry
-
-	if srcUnit then
-		local n, s = NameParts(srcUnit)
-		srcEntry = n and enemies[NameKeyFor(n, s)]
-	end
-
-	if srcEntry then
-		srcEntry.seen = now
-		srcEntry.deadAt = nil
-	end
-
-	-- если плашки нет, но игрок светится в логе — показываем его по имени
-	if not srcEntry and srcIsPlayer then
-		local name, surname
-		local known = knownNames[srcGUID]
-		if known then
-			name, surname = known[1], known[2]
-		elseif srcName and not IsSecret(srcName) and srcName ~= "" then
-			name, surname = srcName:match("^([^%s]+)%s+(.+)$")
-			if not name then
-				name, surname = srcName, nil
-			end
-		end
-
-		local key = name and NameKeyFor(name, surname)
-		if key then
-			local logged = enemies[key]
-			if not logged then
-				logged = NewEnemy(now)
-				logged.name = name
-				logged.surname = surname
-				logged.displayName = name .. (surname and (" " .. surname) or "")
-				logged.fromLog = true
-				enemies[key] = logged
-				if db.debug then
-					Print("нашёл (лог): " .. logged.displayName)
-				end
-			end
-			logged.seen = now
-			logged.deadAt = nil
-			srcEntry = logged
-			srcDisplay = logged.displayName
-		end
-	end
-
-	-- имя жертвы
-	local dstDisplay
-	if dstGUID == MY_GUID then
-		dstDisplay = S.you
-	elseif dstName and not IsSecret(dstName) and dstName ~= "" then
-		dstDisplay = dstName
-	else
-		dstDisplay = S.unknown
-	end
-
-	state.lastSignal = now
-
-	-- алерты
-	if mine then
-		if lastAttack.guid ~= srcGUID or now - lastAttack.at > 4 then
-			lastAttack.guid = srcGUID
-			lastAttack.at = now
-			local sub = ChipSub(srcEntry and srcEntry.level, srcEntry and srcEntry.faction)
-			ShowBanner("you", srcDisplay, sub, srcEntry and srcEntry.classFile)
-			if db.sounds.attack then
-				PlaySoundChoice("attack")
-			end
-			StartFlash()
-			if frame and frame.pulse then
-				frame.pulse(0.95, 0.20, 0.15)
-			end
-		end
-	else
-		local key = srcGUID .. ":" .. dstGUID
-		if lastPair.key ~= key or now - lastPair.at > 12 then
-			lastPair.key = key
-			lastPair.at = now
-			if db.alertAllies ~= false and now - lastAllyAlert > 12 then
-				lastAllyAlert = now
-				ShowBanner("ally", srcDisplay, srcDisplay .. " -> " .. dstDisplay, srcEntry and srcEntry.classFile)
-				if db.sounds.pvp then
-					PlaySoundChoice("pvp")
-				end
-			end
-			if frame and frame.pulse then
-				frame.pulse(0.95, 0.60, 0.15)
-			end
-		end
-	end
 end
 
 --============================================================================
@@ -2004,7 +1774,7 @@ local function BuildOptionsPanel()
 	end
 
 	local function NewPage(name, height)
-		local page = CreateFrame("Frame", nil, UIParent, BT)
+		local page = CreateFrame("Frame", FrameName("Page"), UIParent, BT)
 		page.name = name
 		page.refreshers = {}
 		page.rowY = -(TITLE_Y + 32)
@@ -2338,7 +2108,6 @@ local function BuildOptionsPanel()
 
 	Header(behavior, S.secTiming)
 	Stepper(behavior, S.optKeep, 3, 30, 1, function() return db.keep end, function(v) db.keep = v end)
-	Stepper(behavior, S.optEventKeep, 5, 60, 5, function() return db.eventKeep end, function(v) db.eventKeep = v end)
 
 	Header(behavior, S.secAssists)
 	Check(behavior, S.optAssists, function() return db.assists ~= false end, function(v) db.assists = v end, S.optAssistsHint)
@@ -2693,6 +2462,21 @@ local function AddEvent(name)
 	pcall(events.RegisterEvent, events, name)
 end
 
+-- Событие только для одного юнита, чтобы не ловить UNIT_HEALTH всех неймплейтов.
+local function AddUnitEvent(name, unit)
+	if C_EventUtils and C_EventUtils.IsEventValid and not C_EventUtils.IsEventValid(name) then
+		if db and db.debug then
+			Print("событие недоступно: " .. tostring(name))
+		end
+		return
+	end
+	if events.RegisterUnitEvent then
+		local ok = pcall(events.RegisterUnitEvent, events, name, unit)
+		if ok then return end
+	end
+	pcall(events.RegisterEvent, events, name)
+end
+
 local function OnNamePlateAdded(_, unit)
 	if not db or not unit then return end
 	plateUnits[unit] = true
@@ -2716,7 +2500,6 @@ local function OnWorld()
 	myName, mySurname = NameParts("player")
 	UpdateZone()
 	state.lastSignal = 0
-	wipe(lastHitByMe)
 
 	-- максимальная дальность неймплейтов
 	if not InCombatLockdown() then
@@ -2785,8 +2568,6 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "UPDATE_MOUSEOVER_UNIT" then
 		ScanUnit("mouseover", GetTime())
 		Render()
-	elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-		-- боевой лог в Midnight недоступен аддонам; событие не регистрируем
 	elseif event == "PLAYER_DEAD" then
 		OnPlayerDead()
 	elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED_INDOORS" then
@@ -2823,5 +2604,5 @@ AddEvent("ZONE_CHANGED_NEW_AREA")
 AddEvent("ZONE_CHANGED_INDOORS")
 AddEvent("PLAYER_REGEN_ENABLED")
 AddEvent("PLAYER_REGEN_DISABLED")
-AddEvent("UNIT_HEALTH")
+AddUnitEvent("UNIT_HEALTH", "player")
 
