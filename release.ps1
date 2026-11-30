@@ -52,6 +52,7 @@ $currentVersion = $match.Groups[1].Value.Trim()
 
 $changelog = Join-Path $PSScriptRoot 'CHANGELOG.md'
 $date = Get-Date -Format 'yyyy-MM-dd'
+$notes = ''
 
 if ($currentVersion -ne $Version) {
     if (-not (Test-Path $changelog)) {
@@ -62,7 +63,8 @@ if ($currentVersion -ne $Version) {
     if (-not $unreleased.Success) {
         throw 'CHANGELOG.md has no ## [Unreleased] section.'
     }
-    if ($unreleased.Groups[1].Value.Trim() -eq '') {
+    $notes = $unreleased.Groups[1].Value.Trim()
+    if ($notes -eq '') {
         throw 'CHANGELOG.md [Unreleased] is empty. Add release notes before releasing.'
     }
 
@@ -84,12 +86,26 @@ if ($currentVersion -ne $Version) {
 }
 else {
     Write-Host ('TOC is already at v' + $Version + ', skipping bump')
+    # Re-run after a partial failure: take notes from the version section itself.
+    if (Test-Path $changelog) {
+        $clText = [System.IO.File]::ReadAllText($changelog)
+        $section = [regex]::Match(
+            $clText,
+            ('(?ms)^## \[' + [regex]::Escape($Version) + '\][^\r\n]*\r?\n(.*?)(?=^## \[|\z)')
+        )
+        if ($section.Success) {
+            $notes = $section.Groups[1].Value.Trim()
+        }
+    }
+    if ($notes -eq '') {
+        Write-Host ('WARNING: no changelog section for v' + $Version + '; PR body will be short.') -ForegroundColor Yellow
+    }
 }
 
 # PR dev -> main (reuse an open one)
 $prBody = 'Release v' + $Version
-if ($unreleased -and $unreleased.Success) {
-    $prBody = $prBody + "`n`n" + $unreleased.Groups[1].Value.Trim()
+if ($notes -ne '') {
+    $prBody = $prBody + "`n`n" + $notes
 }
 $existing = & gh pr list --base main --head dev --state open --json number --jq '.[0].number'
 if (-not $existing -or $existing -eq '') {

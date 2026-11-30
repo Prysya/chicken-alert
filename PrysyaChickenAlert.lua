@@ -172,7 +172,6 @@ if GetLocale() == "ruRU" then
 		addonNotes     = "Показывает врагов рядом полосками с ником, уровнем, счётом и ассистами, плюс алерты и кнопки целей.",
 		aboutHint      = "Настройки — в категориях слева: «Общие», «Оповещения», «Поведение».",
 		optClear       = "Очистить список",
-		optMaxRows     = "Максимум строк в списке",
 		pageStats      = "Статистика",
 		optStats       = "Считать убийства и смерти",
 		optStatsTooltip = "Показывать счёт в тултипе",
@@ -300,7 +299,6 @@ else
 		addonNotes     = "Shows nearby enemy players as bars with name, level, score and assists, plus alerts and target buttons.",
 		aboutHint      = "Settings are grouped into the categories on the left: General, Alerts, Behavior.",
 		optClear       = "Clear the list",
-		optMaxRows     = "Max rows in the list",
 		pageStats      = "Statistics",
 		optStats       = "Count kills and deaths",
 		optStatsTooltip = "Show the score in tooltips",
@@ -335,12 +333,10 @@ local defaults = {
 	locked          = false,
 	shown           = true,
 	targetBar       = true,
-	showEmpty       = false,
 	hideInInstances = true,
 	hideInCities    = true,
 	warnTargeted    = true,
 	keep            = 12,   -- сколько секунд держать врага без неймплейта
-	maxRows         = 5,
 	alertDuration   = 4,
 	flash           = true,
 	funny           = true,
@@ -382,7 +378,6 @@ local function InitDB()
 	db = PrysyaChickenAlertDB
 	FillDefaults(defaults, db)
 	if type(db.pos) ~= "table" then db.pos = nil end
-	if type(db.barPos) ~= "table" then db.barPos = nil end
 	-- старые записи статистики по GUID (до перехода на имена) больше не нужны
 	for key in pairs(db.players) do
 		if type(key) == "string" and key:find("^Player%-") then
@@ -2082,7 +2077,6 @@ local function BuildOptionsPanel()
 			return
 		end
 		db.pos = nil
-		db.barPos = nil
 		ApplyMainPos()
 		SyncBarToFrame()
 		Render()
@@ -2411,7 +2405,6 @@ local function HandleCommand(msg)
 			Print(S.resetCombat)
 		else
 			db.pos = nil
-			db.barPos = nil
 			ApplyMainPos()
 			SyncBarToFrame()
 			Render()
