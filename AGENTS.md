@@ -27,6 +27,7 @@ sync.ps1                 — копирует аддон из репозитор
 release.ps1              — поднимает версию, коммит, тег, пуш (запускает релиз)
 specs/                   — спеки задач (TEMPLATE.md + NNNN-*.md)
 docs/decisions/          — ADR: почему приняты ключевые решения
+.opencode/commands/      — команды агента (review-pr: ревью PR субагентами)
 .github/workflows/ci.yml      — проверка Lua на PR
 .github/workflows/release.yml — сборка zip и GitHub Release по тегу v*
 .github/ISSUE_TEMPLATE/       — шаблон бага
@@ -133,6 +134,28 @@ lua5.1 -e "assert(loadfile('PrysyaChickenAlert.lua'))"
   с точки зрения игрока. `release.ps1` переносит `[Unreleased]` в раздел версии,
   workflow берёт его в тело GitHub Release. Пустой `[Unreleased]` — релиз не запускается.
 
+## Ревью PR — обязательно, всегда
+
+Любой PR, включая релизный `dev → main`, перед мержем проходит ревью
+**двумя субагентами параллельно** (не inline):
+
+- **Standards** — код против этого файла: Lua 5.1, табы, UTF-8 без BOM,
+  запрет `COMBAT_LOG_EVENT_UNFILTERED` и `PARTY_KILL`, secure-панель,
+  `pcall` для защищённых API, никаких сравнений секретных значений,
+  структура настроек, changelog, версия TOC.
+- **Spec** — диф против спеки из `specs/`: всё ли из задачи сделано,
+  нет ли лишнего, обновлены ли спека/ADR/CHANGELOG.
+
+Запуск: `/review-pr` (номер PR или ветка). Команда описана в
+`.opencode/commands/review-pr.md` и использует skill `code-review`.
+
+Правила:
+
+1. Итог ревью публикуется комментарием в PR (`gh pr comment`).
+2. Блокирующие замечания исправляются, после чего перезапускается затронутое ревью.
+3. Мерж разрешён только при **двух пройденных ревью и зелёном CI**.
+4. Исключений нет: даже правки docs и релизный PR проходят ревью.
+
 ## Ветки и флоу
 
 - **`main`** — стабильная версия, только релизы и теги. **Прямой пуш запрещён**
@@ -147,7 +170,8 @@ lua5.1 -e "assert(loadfile('PrysyaChickenAlert.lua'))"
 2. Ветка от `dev`: `feature/<имя>` или `fix/<имя>`.
 3. Коммиты — небольшие, по-английски, Conventional Commits:
    `fix: ...`, `feat: ...`, `chore: ...`, `docs: ...`.
-4. PR в `dev` по шаблону `.github/pull_request_template.md`, CI зелёный, мерж.
+4. PR в `dev` по шаблону `.github/pull_request_template.md`: CI зелёный →
+   ревью субагентами (`/review-pr`) → мерж.
 5. Тест на `dev`: `.\sync.ps1`, `/reload`, проверка в игре.
 6. После теста — релиз командой (см. ниже).
 7. Версию в TOC в PR **не менять** — её поднимает `release.ps1`.
