@@ -121,6 +121,12 @@ if GetLocale() == "ruRU" then
 		optShow        = "Показывать окно",
 		optBar         = "Панель целей",
 		optLock        = "Закрепить рамки",
+		optRowHeight   = "Высота строки, px",
+		optRange       = "Радиус обнаружения, м",
+		footerInfo     = "Врагов: %d   ·   радиус %d м",
+		tipLock        = "Закрепить окно: нельзя двигать и менять размер",
+		tipGear        = "Настройки",
+		tipResize      = "Потяните, чтобы изменить размер",
 		optMinimap     = "Иконка у миникарты",
 		optSoundAttack = "Звук: вас атакуют",
 		optSoundPvp    = "Звук: рядом идёт PvP",
@@ -248,6 +254,12 @@ else
 		optShow        = "Show the window",
 		optBar         = "Target bar",
 		optLock        = "Lock frames",
+		optRowHeight   = "Row height, px",
+		optRange       = "Detection radius, yd",
+		footerInfo     = "Enemies: %d   ·   radius %d yd",
+		tipLock        = "Lock the window: no dragging, no resizing",
+		tipGear        = "Settings",
+		tipResize      = "Drag to resize",
 		optMinimap     = "Minimap icon",
 		optSoundAttack = "Sound: you are attacked",
 		optSoundPvp    = "Sound: nearby PvP",
@@ -333,6 +345,10 @@ local defaults = {
 	locked          = false,
 	shown           = true,
 	targetBar       = true,
+	width           = 238,
+	height          = 124,
+	rowHeight       = 16,
+	range           = 60,
 	hideInInstances = true,
 	hideInCities    = true,
 	warnTargeted    = true,
@@ -1104,7 +1120,35 @@ end
 --============================================================================
 local frame
 local SyncBarToFrame
-local ROW_H   = 16
+local ApplyLayout
+local UpdateScrollbar
+local ScrollBy
+local Render
+local OpenOptions
+local ROW_H   = 16          -- базовая высота строки, если настройка ещё не создана
+local HEADER_H = 20
+local ROWS_TOP = 26         -- шапка + отступ
+local FOOTER_H = 18
+local MIN_W, MAX_W = 190, 460
+local BAR_POOL = 24         -- максимум строк (пул secure-кнопок)
+local scrollOffset = 0
+local lastListCount = 0
+local lastList = {}
+local combatView
+
+local function RowHeight()
+	return max(14, min(28, (db and db.rowHeight) or ROW_H))
+end
+
+local function WindowWidth()
+	return max(MIN_W, min(MAX_W, (db and db.width) or 238))
+end
+
+local function WindowRows()
+	local h = (db and db.height) or (ROWS_TOP + 5 * RowHeight() + FOOTER_H)
+	local rows = floor((h - ROWS_TOP - FOOTER_H) / RowHeight())
+	return max(1, min(BAR_POOL, rows))
+end
 
 local function ChipSub(level, faction)
 	local parts = {}
@@ -1184,11 +1228,13 @@ end
 
 local function BuildFrame()
 	frame = CreateFrame("Frame", "PrysyaChickenAlertFrame", UIParent, BT)
-	frame:SetSize(238, 48)
+	frame:SetSize(WindowWidth(), (db.height or 124))
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
+	frame:SetResizable(true)
 	frame:EnableMouse(true)
+	frame:EnableMouseWheel(true)
 	frame:RegisterForDrag("LeftButton")
 	-- клиент не должен сам сохранять и восстанавливать позицию (layout-local.txt)
 	if frame.SetDontSavePosition then pcall(frame.SetDontSavePosition, frame, true) end
@@ -1203,7 +1249,7 @@ local function BuildFrame()
 	frame:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		self.moving = false
-		-- верхний край фиксируется, окно растёт вниз со списком
+		-- верхний край фиксируется, окно растёт вниз
 		local left, top = FrameTopLeft()
 		if left then
 			self:ClearAllPoints()
@@ -1213,11 +1259,20 @@ local function BuildFrame()
 		if SyncBarToFrame then SyncBarToFrame() end
 	end)
 
+	local function IconTip(button, text)
+		button:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(text, 1, 1, 1, nil, true)
+			GameTooltip:Show()
+		end)
+		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+
 	-- шапка
 	local header = CreateFrame("Frame", nil, frame)
 	header:SetPoint("TOPLEFT", 1, -1)
 	header:SetPoint("TOPRIGHT", -1, -1)
-	header:SetHeight(20)
+	header:SetHeight(HEADER_H)
 	header.bg = header:CreateTexture(nil, "BACKGROUND")
 	header.bg:SetAllPoints()
 	header.bg:SetColorTexture(0.09, 0.09, 0.10, 0.95)
@@ -1228,10 +1283,111 @@ local function BuildFrame()
 	frame.title:SetTextColor(0.85, 0.85, 0.88)
 	frame.title:SetText(S.title)
 
-	frame.count = header:CreateFontString(nil, "ARTWORK")
-	SetFont(frame.count, 10, "")
-	frame.count:SetPoint("RIGHT", -8, 0)
-	frame.count:SetTextColor(0.35, 0.75, 1.00)
+	local gear = CreateFrame("Button", nil, header)
+	gear:SetSize(16, 16)
+	gear:SetPoint("RIGHT", -4, 0)
+	gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+	gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+	gear:SetScript("OnClick", function()
+		if OpenOptions then OpenOptions() end
+	end)
+	IconTip(gear, S.tipGear)
+	frame.gear = gear
+
+	local lock = CreateFrame("Button", nil, header)
+	lock:SetSize(16, 16)
+	lock:SetPoint("RIGHT", gear, "LEFT", -4, 0)
+	lock.icon = lock:CreateTexture(nil, "ARTWORK")
+	lock.icon:SetAllPoints()
+	lock:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+	lock:SetScript("OnClick", function()
+		db.locked = not db.locked
+		if frame.UpdateLock then frame.UpdateLock() end
+	end)
+	IconTip(lock, S.tipLock)
+	frame.lock = lock
+
+	function frame.UpdateLock()
+		local tex = db.locked
+			and "Interface\\Buttons\\LockButton-Locked-Up"
+			or "Interface\\Buttons\\LockButton-Unlocked-Up"
+		lock.icon:SetTexture(tex)
+	end
+	frame.UpdateLock()
+
+	-- футер: счётчик/радиус слева, грип справа
+	frame.footer = frame:CreateFontString(nil, "ARTWORK")
+	SetFont(frame.footer, 9)
+	frame.footer:SetPoint("BOTTOMLEFT", 8, 4)
+	frame.footer:SetPoint("BOTTOMRIGHT", -22, 4)
+	frame.footer:SetJustifyH("LEFT")
+	frame.footer:SetTextColor(0.55, 0.55, 0.60)
+	frame.footer:SetWordWrap(false)
+
+	local grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(16, 16)
+	grip:SetPoint("BOTTOMRIGHT", -2, 2)
+	grip:EnableMouse(true)
+	IconTip(grip, S.tipResize)
+
+	local line1 = grip:CreateTexture(nil, "ARTWORK")
+	line1:SetWidth(12)
+	line1:SetHeight(12)
+	line1:SetPoint("BOTTOMRIGHT", -2, 2)
+	line1:SetTexture("Interface\\Tooltips\\UI-Tooltip-Border")
+	local x1 = 0.1 * 12 / 17
+	line1:SetTexCoord(0.05 - x1, 0.5, 0.05, 0.5 + x1, 0.05, 0.5 - x1, 0.5 + x1, 0.5)
+
+	local line2 = grip:CreateTexture(nil, "ARTWORK")
+	line2:SetWidth(7)
+	line2:SetHeight(7)
+	line2:SetPoint("BOTTOMRIGHT", -2, 2)
+	line2:SetTexture("Interface\\Tooltips\\UI-Tooltip-Border")
+	local x2 = 0.1 * 7 / 17
+	line2:SetTexCoord(0.05 - x2, 0.5, 0.05, 0.5 + x2, 0.05, 0.5 - x2, 0.5 + x2, 0.5)
+
+	local function FinishResize()
+		if not frame.sizing then return end
+		frame:StopMovingOrSizing()
+		frame.sizing = false
+		local rowH = RowHeight()
+		local minH = ROWS_TOP + rowH + FOOTER_H
+		local maxH = ROWS_TOP + BAR_POOL * rowH + FOOTER_H
+		local w = max(MIN_W, min(MAX_W, frame:GetWidth()))
+		local h = max(minH, min(maxH, frame:GetHeight()))
+		db.width = floor(w + 0.5)
+		-- db.height — желаемая высота до снапа, чтобы смена rowHeight не теряла строки
+		db.height = floor(h + 0.5)
+		ApplyLayout()
+		Render()
+	end
+
+	grip:SetScript("OnMouseDown", function(_, button)
+		if button ~= "LeftButton" then return end
+		if InCombatLockdown() then return end
+		if db.locked then return end
+		frame.sizing = true
+		frame:StartSizing("BOTTOMRIGHT")
+	end)
+	grip:SetScript("OnMouseUp", FinishResize)
+	frame:SetScript("OnMouseUp", function()
+		if frame.sizing then FinishResize() end
+	end)
+	frame.grip = grip
+
+	-- тонкий ползунок справа от списка
+	local sb = CreateFrame("Frame", nil, frame)
+	sb:SetWidth(3)
+	sb:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -3, -ROWS_TOP)
+	sb:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -3, FOOTER_H)
+	sb.bg = sb:CreateTexture(nil, "BACKGROUND")
+	sb.bg:SetAllPoints()
+	sb.bg:SetColorTexture(0.16, 0.16, 0.18, 0.6)
+	sb.thumb = sb:CreateTexture(nil, "ARTWORK")
+	sb.thumb:SetWidth(3)
+	sb.thumb:SetColorTexture(0.55, 0.55, 0.60, 0.9)
+	sb:Hide()
+	frame.scrollbar = sb
 
 	-- пульс рамки
 	local pulse = 0
@@ -1241,8 +1397,12 @@ local function BuildFrame()
 		frame.pulseColor = { r, g, b }
 	end
 	frame:SetScript("OnUpdate", function(self, elapsed)
-		if self.moving and SyncBarToFrame then
+		if self.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+			FinishResize()
+		end
+		if (self.moving or self.sizing) and SyncBarToFrame then
 			SyncBarToFrame()
+			if UpdateScrollbar then UpdateScrollbar(lastListCount) end
 		end
 		if pulse > 0 then
 			wasPulsing = true
@@ -1259,7 +1419,12 @@ local function BuildFrame()
 		end
 	end)
 
+	frame:SetScript("OnMouseWheel", function(_, delta)
+		if ScrollBy then ScrollBy(delta) end
+	end)
+
 	ApplyMainPos()
+	ApplyLayout()
 	frame:SetShown(db.shown)
 end
 
@@ -1375,8 +1540,8 @@ end
 --  UI: панель целей
 --============================================================================
 local bar
-local BAR_SLOTS = 8
 local barDirty = false
+local layoutDirty = false
 
 local function TargetMacro(entry)
 	if not entry then return "" end
@@ -1402,22 +1567,26 @@ end
 
 local function BuildTargetBar()
 	bar = CreateFrame("Frame", "PrysyaChickenAlertTargetBar", UIParent, BT)
-	bar:SetSize(226, BAR_SLOTS * ROW_H)
+	bar:SetSize(WindowWidth() - 12, WindowRows() * RowHeight())
 	bar:SetFrameStrata("MEDIUM")
 	bar:SetFrameLevel((frame and frame:GetFrameLevel() or 1) + 5)
 	bar:EnableMouse(false)
 
 	bar.buttons = {}
-	for i = 1, BAR_SLOTS do
+	for i = 1, BAR_POOL do
 		local btn = CreateFrame("Button", "PrysyaChickenAlertTarget" .. i, bar, SECURE_TEMPLATE)
-		btn:SetSize(226, ROW_H)
-		btn:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_H)
+		btn:SetSize(WindowWidth() - 12, RowHeight())
+		btn:SetPoint("TOPLEFT", 0, -(i - 1) * RowHeight())
 		btn:EnableMouse(true)
+		btn:EnableMouseWheel(true)
 		btn:RegisterForClicks("AnyDown", "AnyUp")
 		btn:SetAttribute("type", "macro")
 		btn:SetAttribute("type1", "macro")
 		btn:SetAttribute("macrotext", "")
 		btn.macro = ""
+		btn:SetScript("OnMouseWheel", function(_, delta)
+			if ScrollBy then ScrollBy(delta) end
+		end)
 
 		btn.bg = btn:CreateTexture(nil, "BACKGROUND")
 		btn.bg:SetAllPoints()
@@ -1488,6 +1657,39 @@ local function BuildTargetBar()
 	end
 end
 
+-- Раскладка панели: размеры строк и кнопок. Только вне боя.
+local function LayoutBar()
+	if not bar then return end
+	local rowH = RowHeight()
+	local rows = WindowRows()
+	local w = WindowWidth() - 12
+	bar:SetSize(w, rows * rowH)
+	for i = 1, BAR_POOL do
+		local btn = bar.buttons[i]
+		btn:ClearAllPoints()
+		btn:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
+		btn:SetSize(w, rowH)
+	end
+end
+
+-- Пересобрать окно и панель после ресайза или смены высоты строки.
+function ApplyLayout()
+	if not frame then return end
+	local rowH = RowHeight()
+	local w = WindowWidth()
+	local rows = WindowRows()
+	local h = ROWS_TOP + rows * rowH + FOOTER_H
+	db.width = w
+	frame:SetSize(w, h)
+	if frame.SetResizeBounds then
+		pcall(frame.SetResizeBounds, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H, MAX_W, ROWS_TOP + BAR_POOL * 28 + FOOTER_H)
+	elseif frame.SetMinResize then
+		pcall(frame.SetMinResize, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H)
+	end
+	SyncBarToFrame()
+	UpdateScrollbar(lastListCount)
+end
+
 -- Панель целей — отдельная (secure) рамка, стоит на месте списка.
 function SyncBarToFrame()
 	if not bar or not frame then return end
@@ -1495,14 +1697,14 @@ function SyncBarToFrame()
 		barDirty = true
 		return
 	end
+	LayoutBar()
 	local left, top = FrameTopLeft()
 	if not left then return end
 	bar:ClearAllPoints()
-	bar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left + 6, (top - UIParent:GetHeight()) - 26)
+	bar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left + 6, (top - UIParent:GetHeight()) - ROWS_TOP)
 end
 
 local function CollectTargets()
-	local out = {}
 	local list = {}
 	for _, entry in pairs(enemies) do
 		if not entry.deadAt then list[#list + 1] = entry end
@@ -1511,21 +1713,65 @@ local function CollectTargets()
 		if a.first ~= b.first then return a.first > b.first end
 		return (a.name or "") < (b.name or "")
 	end)
-	for i = 1, #list do
-		if #out >= BAR_SLOTS then break end
-		out[#out + 1] = list[i]
+	return list
+end
+
+function UpdateScrollbar(count)
+	local sb = frame and frame.scrollbar
+	if not sb then return end
+	if not bar or not bar:IsShown() then
+		sb:Hide()
+		return
 	end
-	return out
+	local rows = (InCombatLockdown() and combatView and combatView.rows) or WindowRows()
+	if count <= rows then
+		sb:Hide()
+		return
+	end
+	sb:Show()
+	local h = sb:GetHeight()
+	local thumbH = max(8, h * rows / count)
+	local maxY = max(0, h - thumbH)
+	local maxOff = max(1, count - rows)
+	local frac = min(1, scrollOffset / maxOff)
+	sb.thumb:SetHeight(thumbH)
+	sb.thumb:ClearAllPoints()
+	sb.thumb:SetPoint("TOP", sb, "TOP", 0, -maxY * frac)
+end
+
+function ScrollBy(delta)
+	if InCombatLockdown() then return end
+	local rows = WindowRows()
+	local maxOff = max(0, lastListCount - rows)
+	scrollOffset = max(0, min(maxOff, scrollOffset - delta))
+	Render()
 end
 
 local function UpdateTargetBar()
 	if not bar then return end
 	local inCombat = InCombatLockdown()
 	if not inCombat then barDirty = false end
-	local list = CollectTargets()
-	for i = 1, BAR_SLOTS do
+	local list, rows, offset
+	if inCombat then
+		if not combatView then
+			combatView = { list = lastList, offset = scrollOffset, rows = WindowRows() }
+		end
+		list = combatView.list
+		rows = combatView.rows
+		offset = combatView.offset
+	else
+		list = CollectTargets()
+		lastList = list
+		rows = WindowRows()
+		local maxOff = max(0, #list - rows)
+		if scrollOffset > maxOff then scrollOffset = maxOff end
+		offset = scrollOffset
+	end
+	lastListCount = #list
+	local labelW = max(40, bar:GetWidth() - 100)
+	for i = 1, BAR_POOL do
 		local btn = bar.buttons[i]
-		local entry = list[i]
+		local entry = (i <= rows) and list[offset + i] or nil
 		if not inCombat then
 			local macro = TargetMacro(entry)
 			if btn.macro ~= macro then
@@ -1533,6 +1779,7 @@ local function UpdateTargetBar()
 				btn.macro = macro
 			end
 		end
+		btn.label:SetWidth(labelW)
 		if entry then
 			btn:SetAlpha(1)
 			if not inCombat then btn:EnableMouse(true) end
@@ -1561,6 +1808,7 @@ local function UpdateTargetBar()
 			btn.entry = nil
 		end
 	end
+	UpdateScrollbar(#list)
 	if inCombat then barDirty = true end
 end
 
@@ -1572,12 +1820,13 @@ local function ApplyBarVisibility()
 	end
 	local show = (db.targetBar and db.shown and not DisabledContent() and not InCity()) and true or false
 	bar:SetShown(show)
+	UpdateScrollbar(lastListCount)
 end
 
 --============================================================================
 --  Отрисовка окна
 --============================================================================
-local function Render(now)
+function Render(now)
 	now = now or GetTime()
 	if not frame then return end
 
@@ -1606,10 +1855,11 @@ local function Render(now)
 		return
 	end
 
-	frame.count:SetText(#list > 0 and tostring(#list) or "")
-
-	-- высота идёт за числом полосок (шапка + список)
-	frame:SetHeight(32 + min(#list, BAR_SLOTS) * ROW_H)
+	local shownCount = #list
+	if InCombatLockdown() and combatView then
+		shownCount = #combatView.list
+	end
+	frame.footer:SetText(format(S.footerInfo, shownCount, db.range or 60))
 end
 
 --============================================================================
@@ -1645,7 +1895,8 @@ local minimapButton
 local MINIMAP_RADIUS = 80
 local optionsPanel, optionsCategoryID
 local optionsBuilt = false
-local UpdateMinimapButton, OpenOptions
+local UpdateMinimapButton
+local SetCvar
 
 local function PlaceMinimapButton(angle)
 	if not minimapButton or not Minimap then return end
@@ -2062,11 +2313,30 @@ local function BuildOptionsPanel()
 	Header(general, S.secWindow)
 	Check(general, S.optShow, function() return db.shown end, function(v) db.shown = v end)
 	Check(general, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
-	Check(general, S.optLock, function() return db.locked end, function(v) db.locked = v end)
+	Check(general, S.optLock, function() return db.locked end, function(v)
+		db.locked = v
+		if frame and frame.UpdateLock then frame.UpdateLock() end
+	end)
+	Stepper(general, S.optRowHeight, 14, 28, 1, function() return db.rowHeight or 16 end, function(v)
+		db.rowHeight = v
+		if InCombatLockdown() then
+			barDirty = true
+			layoutDirty = true
+		else
+			ApplyLayout()
+			Render()
+		end
+	end)
 
 	Header(general, S.secWhere)
 	Check(general, S.optHideCities, function() return db.hideInCities ~= false end, function(v) db.hideInCities = v end)
 	Check(general, S.optInstances, function() return db.hideInInstances end, function(v) db.hideInInstances = v end)
+	Stepper(general, S.optRange, 20, 60, 5, function() return db.range or 60 end, function(v)
+		db.range = v
+		SetCvar("nameplateDistance", tostring(v))
+		SetCvar("nameplateMaxDistance", tostring(v))
+		Render()
+	end)
 
 	Header(general, S.secMinimap)
 	Check(general, S.optMinimap, function() return db.minimap ~= false end, function(v) db.minimap = v end)
@@ -2204,7 +2474,7 @@ local function ToggleSound(which)
 	end
 end
 
-local function SetCvar(name, value)
+function SetCvar(name, value)
 	if C_CVar and C_CVar.SetCVar then
 		return pcall(C_CVar.SetCVar, name, value)
 	end
@@ -2306,11 +2576,11 @@ local function DebugPrint()
 	end
 	Print("в списке врагов: " .. count)
 
-	for i = 1, BAR_SLOTS do
+	for i = 1, BAR_POOL do
 		local btn = bar and bar.buttons[i]
-		if btn then
+		if btn and btn.entry then
 			Print(format("цель %d: %s | макрос: %s", i,
-				tostring(btn.entry and btn.entry.displayName or "—"),
+				tostring(btn.entry.displayName or "—"),
 				tostring(btn.macro or ""):gsub("\n", " / ")))
 		end
 	end
@@ -2337,9 +2607,11 @@ local function HandleCommand(msg)
 		Print(db.targetBar and S.barOn or S.barOff)
 	elseif cmd == "lock" then
 		db.locked = true
+		if frame and frame.UpdateLock then frame.UpdateLock() end
 		Print(S.locked)
 	elseif cmd == "unlock" then
 		db.locked = false
+		if frame and frame.UpdateLock then frame.UpdateLock() end
 		Print(S.unlocked)
 	elseif cmd == "sound" then
 		local which = rest:lower()
@@ -2359,8 +2631,9 @@ local function HandleCommand(msg)
 		SetCvar("nameplateShowEnemies", "1")
 		SetCvar("nameplateShowEnemyPlayers", "1")
 		SetCvar("nameplateShowAll", "1")
-		SetCvar("nameplateDistance", "60")
-		SetCvar("nameplateMaxDistance", "60")
+		local range = tostring(db.range or 60)
+		SetCvar("nameplateDistance", range)
+		SetCvar("nameplateMaxDistance", range)
 		local okEnemies = GetCvarBool("nameplateShowEnemies") ~= false
 		local okAll = GetCvarBool("nameplateShowAll") ~= false
 		if okEnemies and okAll then
@@ -2372,9 +2645,11 @@ local function HandleCommand(msg)
 		local value = tonumber(rest)
 		if value then
 			value = max(20, min(60, floor(value)))
+			db.range = value
 			SetCvar("nameplateDistance", tostring(value))
 			SetCvar("nameplateMaxDistance", tostring(value))
 			Print(format(S.cvarDone, value))
+			Render()
 		else
 			Print(S.usageRange)
 		end
@@ -2503,10 +2778,11 @@ local function OnWorld()
 	UpdateZone()
 	state.lastSignal = 0
 
-	-- максимальная дальность неймплейтов
+	-- максимальная дальность неймплейтов из настроек
 	if not InCombatLockdown() then
-		SetCvar("nameplateDistance", "60")
-		SetCvar("nameplateMaxDistance", "60")
+		local range = tostring(db.range or 60)
+		SetCvar("nameplateDistance", range)
+		SetCvar("nameplateMaxDistance", range)
 	end
 	if DisabledContent() then
 		wipe(enemies)
@@ -2576,6 +2852,11 @@ events:SetScript("OnEvent", function(_, event, ...)
 		UpdateZone()
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
+		combatView = nil
+		if layoutDirty then
+			layoutDirty = false
+			ApplyLayout()
+		end
 		SyncBarToFrame()
 		if barDirty then
 			ApplyBarVisibility()
