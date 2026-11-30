@@ -576,7 +576,7 @@ end
 --  Состояние
 --============================================================================
 local enemies = {}          -- [guid] = запись о враге
-local state = { lastSignal = 0, lastDamageAt = 0 }
+local state = { lastSignal = 0, lastHealthEventAt = 0 }
 
 local function NewEnemy(at)
 	return {
@@ -820,24 +820,15 @@ local function ScanNameplates(now)
 	end
 end
 
--- Урон по игроку: запоминаем момент потери HP, чтобы привязать её к тем, кто целился в нас.
-local lastPlayerHealth
+-- Урон по игроку: на Midnight HP — секретное значение, сравнивать его нельзя.
+-- Поэтому ловим само событие изменения здоровья (UNIT_HEALTH) в бою.
 local DAMAGE_ATTRIBUTION_WINDOW = 2
 
-local function TrackPlayerDamage(now)
-	local hp = UnitHealth("player")
-	if type(hp) ~= "number" then return end
-	if lastPlayerHealth and hp < lastPlayerHealth and UnitAffectingCombat("player") then
-		state.lastDamageAt = now
-	end
-	lastPlayerHealth = hp
-end
-
--- Ассист = игрок реально потерял HP, а враг в этот момент держал его в цели.
+-- Ассист = здоровье игрока изменилось, а враг в этот момент держал его в цели.
 -- Счёт +1 за битву: серия боёв, пока игрок не выйдет из боя.
 local function ApplyAssists(now)
 	if not db or db.assists == false then return end
-	local hitAt = state.lastDamageAt
+	local hitAt = state.lastHealthEventAt
 	if not hitAt or now - hitAt > DAMAGE_ATTRIBUTION_WINDOW then return end
 	for _, entry in pairs(enemies) do
 		local targeted = entry.targetingMe and (now - entry.targetingMe) <= DAMAGE_ATTRIBUTION_WINDOW
@@ -1859,7 +1850,6 @@ ticker:SetScript("OnUpdate", function(_, elapsed)
 	accumulated = 0
 
 	local now = GetTime()
-	TrackPlayerDamage(now)
 	if not DisabledContent() then
 		ScanNameplates(now)
 	end
@@ -2811,6 +2801,12 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		-- новая битва: ассисты снова могут дать +1 каждому врагу
 		combatSerial = combatSerial + 1
+	elseif event == "UNIT_HEALTH" then
+		-- HP в бою секретное, поэтому ловим сам факт изменения здоровья
+		local unit = ...
+		if unit == "player" and UnitAffectingCombat("player") then
+			state.lastHealthEventAt = GetTime()
+		end
 	end
 end)
 
@@ -2827,4 +2823,5 @@ AddEvent("ZONE_CHANGED_NEW_AREA")
 AddEvent("ZONE_CHANGED_INDOORS")
 AddEvent("PLAYER_REGEN_ENABLED")
 AddEvent("PLAYER_REGEN_DISABLED")
+AddEvent("UNIT_HEALTH")
 
