@@ -10,18 +10,20 @@ PR мержились после зелёного CI, но без содержа
 
 ## Solution
 
-Каждый PR перед мержем проходит ревью **двумя субагентами параллельно**:
-Standards (правила проекта и клиента) и Spec (соответствие задаче).
+Каждый PR **feature/fix → dev** перед мержем проходит ревью **двумя субагентами
+параллельно**: Standards (правила проекта и клиента) и Spec (соответствие задаче).
 Запуск — команда `/review-pr`; итог публикуется комментарием в PR.
-Без двух пройденных ревью PR не мержится, даже если CI зелёный.
+Без двух пройденных ревью PR в `dev` не мержится, даже если CI зелёный.
+Релизный PR `dev → main` отдельного ревью не требует: его содержимое уже прошло
+ревью в `dev` и протестировано; для него достаточно CI.
 
 ## User Stories
 
-1. As a maintainer, I want every PR reviewed by subagents, so that client-specific mistakes are caught before merge.
+1. As a maintainer, I want every feature/fix PR reviewed by subagents, so that client-specific mistakes are caught before merge.
 2. As a maintainer, I want standards and spec checked separately, so that neither is skipped.
 3. As a maintainer, I want the review posted on the PR, so that the decision is visible.
 4. As a maintainer, I want blockers fixed and re-reviewed, so that "approved" means something.
-5. As a maintainer, I want the rule to apply to release PRs too, so that `dev → main` is not a blind merge.
+5. As a maintainer, I do not want to re-review `dev → main`, so that releases are not blocked by a duplicate review of already-approved code.
 
 ## Implementation Decisions
 
@@ -35,12 +37,15 @@ Standards (правила проекта и клиента) и Spec (соотв�
 - Итог — комментарий в PR через `gh pr comment`; блокеры исправляются,
   затронутое ревью перезапускается.
 - Правило зафиксировано в `AGENTS.md`, `CONTRIBUTING.md` и PR-шаблоне.
+- Область действия — только PR в `dev`. Релиз `dev → main` создаётся из уже
+  отревьюенного `dev`, ревью не дублируется (иначе релиз блокируется дважды).
 
 ## Testing Decisions
 
 - Прогон на живом PR: два субагента, вердикт, комментарий в PR.
-- Проверка, что без ревью PR не мержится (правило в AGENTS).
-- CI остаётся обязательным, но недостаточным.
+- Проверка, что без ревью PR в `dev` не мержится (правило в AGENTS).
+- Релизный PR проходит только CI.
+- CI остаётся обязательным, но недостаточным для feature/fix PR.
 
 ## Out of Scope
 
@@ -50,4 +55,4 @@ Standards (правила проекта и клиента) и Spec (соотв�
 ## Further Notes
 
 - Skill `code-review` уже умеет запускать две оси ревью параллельно.
-- Для мелких правок docs ревью всё равно запускается — правило без исключений.
+- Для мелких правок docs в `dev` ревью всё равно запускается — правило без исключений.
