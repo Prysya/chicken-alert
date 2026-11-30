@@ -1362,7 +1362,8 @@ local function BuildFrame()
 		Render()
 	end
 
-	grip:SetScript("OnMouseDown", function()
+	grip:SetScript("OnMouseDown", function(_, button)
+		if button ~= "LeftButton" then return end
 		if InCombatLockdown() then return end
 		if db.locked then return end
 		frame.sizing = true
