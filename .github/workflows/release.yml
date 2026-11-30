@@ -22,7 +22,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
 
           mkdir -p "dist/$NAME"
-          cp "$NAME.lua" "$NAME.toc" README.md CHANGELOG.md "dist/$NAME/"
+          cp -r "$NAME.lua" "$NAME.toc" README.md CHANGELOG.md Textures "dist/$NAME/"
 
           # версия в TOC берётся из тега (v1.2.3 -> 1.2.3)
           sed -i "s/^## Version:.*/## Version: ${TAG#v}/" "dist/$NAME/$NAME.toc"

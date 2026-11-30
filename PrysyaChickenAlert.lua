@@ -3,40 +3,19 @@
 --  «Анонс петухов, которые начинают бить Орду»
 --
 --  Что делает:
---   * окно «кто бьёт / кого бьют» с HP (по боевому логу);
---   * список врагов-игроков рядом с HP (по неймплейтам);
+--   * окно-список врагов-игроков рядом: полоски с ником, уровнем, счётом и ассистами;
 --   * алерт + звук + вспышка по краям экрана, когда бьют вас или союзника;
---   * отдельная панель целей: клик по кнопке берёт врага в цель.
+--   * отдельная панель целей: клик по полоске берёт врага в цель.
 --
 --  Клиент: World of Warcraft: Forever, Interface 16001.
 --============================================================================
 
 local addonName, ns = ...
 
-local band   = (bit and bit.band) or (bit32 and bit32.band) or function() return 0 end
 local format = string.format
 local floor  = math.floor
 local min    = math.min
 local max    = math.max
-
---============================================================================
---  Флаги боевого лога
---============================================================================
-local CL = {
-	MINE           = COMBATLOG_OBJECT_AFFILIATION_MINE      or 0x00000001,
-	PARTY          = COMBATLOG_OBJECT_AFFILIATION_PARTY     or 0x00000002,
-	RAID           = COMBATLOG_OBJECT_AFFILIATION_RAID      or 0x00000004,
-	FRIENDLY       = COMBATLOG_OBJECT_REACTION_FRIENDLY     or 0x00000010,
-	HOSTILE        = COMBATLOG_OBJECT_REACTION_HOSTILE      or 0x00000040,
-	CONTROL_PLAYER = COMBATLOG_OBJECT_CONTROL_PLAYER        or 0x00000100,
-	TYPE_PLAYER    = COMBATLOG_OBJECT_TYPE_PLAYER           or 0x00000400,
-	TYPE_PET       = COMBATLOG_OBJECT_TYPE_PET              or 0x00001000,
-	TYPE_GUARDIAN  = COMBATLOG_OBJECT_TYPE_GUARDIAN         or 0x00002000,
-}
-
-local function has(flags, flag)
-	return band(flags or 0, flag) ~= 0
-end
 
 --============================================================================
 --  Мелкие утилиты
@@ -80,15 +59,6 @@ local function ClassColor(classFile)
 	return 0.85, 0.85, 0.90
 end
 
-local function ClassHex(classFile)
-	local r, g, b = ClassColor(classFile)
-	return format("%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
-end
-
-local function Colorize(text, hex)
-	return "|cff" .. hex .. tostring(text) .. "|r"
-end
-
 local S
 
 local function FactionText(faction)
@@ -117,15 +87,6 @@ if GetLocale() == "ruRU" then
 		levelShort  = "%d ур.",
 		alliance    = "Альянс",
 		horde       = "Орда",
-		zoneFriendly  = "Своя территория",
-		zoneContested = "Спорная территория",
-		zoneHostile   = "Враждебная территория",
-		zoneSanctuary = "Святилище",
-		zoneArena     = "Арена",
-		zoneCombat    = "Бой",
-		zoneUnknown   = "Неизвестно",
-		pvpOn       = "PvP: вкл",
-		pvpOff      = "PvP: выкл",
 		tipTarget   = "ЛКМ - взять в цель",
 		tipNoTarget = "Целей нет",
 		tipSeen     = "Замечен %d сек назад",
@@ -161,7 +122,6 @@ if GetLocale() == "ruRU" then
 		optBar         = "Панель целей",
 		optLock        = "Закрепить рамки",
 		optMinimap     = "Иконка у миникарты",
-		optMBB         = "Отдавать иконку в MinimapButtonButton (нужен /reload)",
 		optSoundAttack = "Звук: вас атакуют",
 		optSoundPvp    = "Звук: рядом идёт PvP",
 		optSoundEnemy  = "Звук: рядом новый враг",
@@ -182,17 +142,17 @@ if GetLocale() == "ruRU" then
 		secAlert         = "Алерт",
 		secTiming        = "Тайминги",
 		secActions       = "Действия",
+		secAssists       = "Ассисты",
+		optAssists       = "Помечать тех, кто вас бил",
+		optAssistsHint   = "Красный «!» — враг наносил вам урон в бою. Счёт ассистов — в тултипе.",
+		tipAssists       = "Бил вас (ассисты): %d",
 		secStats         = "Учёт",
 		secAbout         = "О дополнении",
 		optFlash       = "Красная вспышка при атаке",
 		optFunny       = "Шуточные заголовки",
-		optShowEmpty   = "Показывать окно, когда пусто",
 		optInstances   = "Отключать в подземельях и на БГ",
 		optHideCities  = "Не показывать в городах и святилищах",
-		optAlwaysOpen  = "Показывать окно всегда в открытом мире",
-		optHideEmpty   = "Скрывать, если врагов рядом нет",
 		optKeep        = "Держать врага в списке, сек",
-		optEventKeep   = "Держать стычку, сек",
 		optAlertTime   = "Длительность алерта, сек",
 		optTest        = "Проверить алерт",
 		optNameplates  = "Включить неймплейты",
@@ -209,9 +169,8 @@ if GetLocale() == "ruRU" then
 		fieldAuthor    = "Автор",
 		fieldVersion   = "Версия",
 		fieldInterface = "Интерфейс",
-		addonNotes     = "Анонс петухов, которые начинают бить Орду: кто кого бьёт, HP, враги рядом и кнопки целей.",
+		addonNotes     = "Показывает врагов рядом полосками с ником, уровнем, счётом и ассистами, плюс алерты и кнопки целей.",
 		aboutHint      = "Настройки — в категориях слева: «Общие», «Оповещения», «Поведение».",
-		optShowWindow  = "Показать окно",
 		optClear       = "Очистить список",
 		optMaxRows     = "Максимум строк в списке",
 		pageStats      = "Статистика",
@@ -222,7 +181,6 @@ if GetLocale() == "ruRU" then
 		statsResetDone = "Статистика сброшена.",
 		tipKills       = "Вы убили: %d",
 		tipDeaths      = "Вас убивали: %d",
-		tipTargeting   = "Взял вас в цель: %d сек назад",
 		help = {
 			"|cff8fd3ff/chicken|r - показать/скрыть окно",
 			"|cff8fd3ff/chicken bar|r - показать/скрыть панель целей",
@@ -257,15 +215,6 @@ else
 		levelShort  = "%d",
 		alliance    = "Alliance",
 		horde       = "Horde",
-		zoneFriendly  = "Friendly territory",
-		zoneContested = "Contested territory",
-		zoneHostile   = "Hostile territory",
-		zoneSanctuary = "Sanctuary",
-		zoneArena     = "Arena",
-		zoneCombat    = "Combat",
-		zoneUnknown   = "Unknown",
-		pvpOn       = "PvP: on",
-		pvpOff      = "PvP: off",
 		tipTarget   = "Click to target",
 		tipNoTarget = "No targets",
 		tipSeen     = "Seen %ds ago",
@@ -301,7 +250,6 @@ else
 		optBar         = "Target bar",
 		optLock        = "Lock frames",
 		optMinimap     = "Minimap icon",
-		optMBB         = "Hand the icon to MinimapButtonButton (needs /reload)",
 		optSoundAttack = "Sound: you are attacked",
 		optSoundPvp    = "Sound: nearby PvP",
 		optSoundEnemy  = "Sound: new enemy nearby",
@@ -322,17 +270,17 @@ else
 		secAlert         = "Alert",
 		secTiming        = "Timings",
 		secActions       = "Actions",
+		secAssists       = "Assists",
+		optAssists       = "Mark players who attacked you",
+		optAssistsHint   = "A red \"!\" means the enemy damaged you in combat. The assist count is in the tooltip.",
+		tipAssists       = "Attacked you (assists): %d",
 		secStats         = "Tracking",
 		secAbout         = "About",
 		optFlash       = "Red screen flash on attack",
 		optFunny       = "Funny titles",
-		optShowEmpty   = "Show the window when empty",
 		optInstances   = "Disable in dungeons and battlegrounds",
 		optHideCities  = "Hide in cities and sanctuaries",
-		optAlwaysOpen  = "Always show the window in the open world",
-		optHideEmpty   = "Hide when no enemies are nearby",
 		optKeep        = "Keep enemies in the list, sec",
-		optEventKeep   = "Keep the fight shown, sec",
 		optAlertTime   = "Alert duration, sec",
 		optTest        = "Test the alert",
 		optNameplates  = "Enable nameplates",
@@ -349,9 +297,8 @@ else
 		fieldAuthor    = "Author",
 		fieldVersion   = "Version",
 		fieldInterface = "Interface",
-		addonNotes     = "Announces the roosters that start hitting the Horde: who fights whom, HP, nearby enemies and target buttons.",
+		addonNotes     = "Shows nearby enemy players as bars with name, level, score and assists, plus alerts and target buttons.",
 		aboutHint      = "Settings are grouped into the categories on the left: General, Alerts, Behavior.",
-		optShowWindow  = "Show the window",
 		optClear       = "Clear the list",
 		optMaxRows     = "Max rows in the list",
 		pageStats      = "Statistics",
@@ -362,7 +309,6 @@ else
 		statsResetDone = "Statistics reset.",
 		tipKills       = "You killed: %d",
 		tipDeaths      = "They killed you: %d",
-		tipTargeting   = "Targeted you %ds ago",
 		help = {
 			"|cff8fd3ff/chicken|r - show/hide the window",
 			"|cff8fd3ff/chicken bar|r - show/hide the target bar",
@@ -392,12 +338,8 @@ local defaults = {
 	showEmpty       = false,
 	hideInInstances = true,
 	hideInCities    = true,
-	hideWhenEmpty   = true,
-	alwaysOpen      = true,
-	alertAllies     = true,
 	warnTargeted    = true,
 	keep            = 12,   -- сколько секунд держать врага без неймплейта
-	eventKeep       = 20,   -- сколько секунд держать последнюю стычку
 	maxRows         = 5,
 	alertDuration   = 4,
 	flash           = true,
@@ -406,6 +348,8 @@ local defaults = {
 	debug           = false,
 	stats           = true,
 	statsTooltip    = true,
+	assists         = true,
+	battleSerial    = 0,
 	players         = {},
 	minimap         = true,
 	minimapAngle    = 0.45,
@@ -457,17 +401,6 @@ end
 --  Зона / контент
 --============================================================================
 local zoneType = "unknown"
-local ZONE_INFO = {
-	friendly  = { S.zoneFriendly,  0.35, 0.85, 0.35 },
-	contested = { S.zoneContested, 1.00, 0.65, 0.20 },
-	hostile   = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	sanctuary = { S.zoneSanctuary, 0.40, 0.65, 1.00 },
-	arena     = { S.zoneArena,     1.00, 0.30, 0.25 },
-	combat    = { S.zoneCombat,    1.00, 0.30, 0.25 },
-	pvp       = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	worldpvp  = { S.zoneHostile,   1.00, 0.30, 0.25 },
-	unknown   = { S.zoneUnknown,   0.60, 0.60, 0.60 },
-}
 
 local function ReadZonePvP()
 	local t
@@ -503,7 +436,7 @@ local function UpdateZone()
 	zoneType = ReadZonePvP()
 end
 
--- Город/святилище: там окно не нужно (как Spy, который выключается в санктуариях).
+-- Город/святилище: там окно не нужно.
 local function InCity()
 	if IsResting then
 		return IsResting() and true or false
@@ -619,8 +552,7 @@ end
 --  Состояние
 --============================================================================
 local enemies = {}          -- [guid] = запись о враге
-local currentEvent          -- последняя стычка из боевого лога
-local state = { lastSignal = 0 }
+local state = { lastSignal = 0, lastHealthEventAt = 0 }
 
 local function NewEnemy(at)
 	return {
@@ -631,9 +563,16 @@ local function NewEnemy(at)
 end
 
 -- GUID → юнит и GUID → имя: на Forever GUID неймплейта может быть «секретным»,
--- поэтому учёт врагов идёт по юниту/имени, как в Spy.
+-- поэтому учёт врагов идёт по юниту/имени.
 local guidToUnit = {}
 local knownNames = {}
+
+-- Ассист: враг в бою держал в цели игрока. Пометка живёт 30 секунд,
+-- в статистику +1 за битву (db.battleSerial растёт при входе в бой).
+local ASSIST_MARK_TIME = 30
+local ATTACK_ALERT_COOLDOWN = 8
+local lastAttackAlertAt = 0
+local PlayerRecord -- определена ниже, в блоке статистики
 
 local function RefreshEnemyInfo(entry, unit, now, force)
 	if not force and now - (entry.infoAt or 0) < 2 then return end
@@ -744,24 +683,7 @@ local function ScanUnit(unit, now)
 		local okTarget, targetingMe = pcall(UnitIsUnit, targetUnit, "player")
 		if okTarget and not IsSecret(targetingMe) and targetingMe then
 			entry.targetingMe = now
-
-			-- для окна «кто бьёт / кого бьют»: враг, который взял вас в цель
-			if not currentEvent or currentEvent.srcKey ~= key or (now - currentEvent.at) > 3 then
-				currentEvent = {
-					srcGUID    = nil,
-					srcUnit    = unit,
-					srcKey     = key,
-					srcDisplay = entry.displayName,
-					srcClass   = entry.classFile,
-					srcLevel   = entry.level,
-					srcFaction = entry.faction,
-					dstGUID    = MY_GUID,
-					dstDisplay = S.you,
-					mine       = true,
-					at         = now,
-				}
-				state.lastSignal = now
-			end
+			state.lastSignal = now
 
 			if db.warnTargeted ~= false and now - (entry.warnedAt or 0) > 12 then
 				entry.warnedAt = now
@@ -783,23 +705,7 @@ local function ScanUnit(unit, now)
 					if okE and okA and enemyFighting and allyFighting then
 						local allyName = UnitName(targetUnit)
 						if allyName and not IsSecret(allyName) and allyName ~= "" then
-							if not currentEvent or currentEvent.srcKey ~= key or (now - currentEvent.at) > 5 then
-								currentEvent = {
-									srcGUID    = nil,
-									srcUnit    = unit,
-									srcKey     = key,
-									srcDisplay = entry.displayName,
-									srcClass   = entry.classFile,
-									srcLevel   = entry.level,
-									srcFaction = entry.faction,
-									dstGUID    = nil,
-									dstUnit    = targetUnit,
-									dstDisplay = allyName,
-									mine       = false,
-									at         = now,
-								}
-								state.lastSignal = now
-							end
+							state.lastSignal = now
 
 							if now - (entry.pvpWarnedAt or 0) > 15 then
 								entry.pvpWarnedAt = now
@@ -862,7 +768,7 @@ local function ScanNameplates(now)
 		end
 	end
 
-	-- плашки, полученные из NAME_PLATE_UNIT_ADDED (как в Spy)
+	-- плашки, полученные из NAME_PLATE_UNIT_ADDED
 	for unit in pairs(plateUnits) do
 		if not done[unit] then
 			done[unit] = true
@@ -892,6 +798,48 @@ local function ScanNameplates(now)
 	end
 end
 
+-- Урон по игроку: на Midnight HP — секретное значение, сравнивать его нельзя.
+-- Поэтому ловим само событие изменения здоровья (UNIT_HEALTH) в бою.
+local DAMAGE_ATTRIBUTION_WINDOW = 2
+
+-- Ассист = здоровье игрока изменилось, а враг в этот момент держал его в цели.
+-- Счёт +1 за битву: серия боёв, пока игрок не выйдет из боя.
+local function ApplyAssists(now)
+	if not db then return end
+	local hitAt = state.lastHealthEventAt
+	if not hitAt or now - hitAt > DAMAGE_ATTRIBUTION_WINDOW then return end
+	for _, entry in pairs(enemies) do
+		local targeted = entry.targetingMe and (now - entry.targetingMe) <= DAMAGE_ATTRIBUTION_WINDOW
+		if targeted and not entry.deadAt then
+			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
+			if okCombat and inCombat then
+				-- алерт «вас атакуют» не зависит от галочки ассистов
+				if now - lastAttackAlertAt > ATTACK_ALERT_COOLDOWN then
+					lastAttackAlertAt = now
+					local sub = (entry.level and entry.level > 0) and format(S.levelShort, entry.level) or ""
+					if ShowBanner then
+						ShowBanner("you", entry.displayName, sub, entry.classFile)
+					end
+					if db.sounds.attack then
+						PlaySoundChoice("attack")
+					end
+					StartFlash()
+				end
+
+				if db.assists ~= false then
+					entry.assistAt = now
+					-- номер битвы хранится в БД и не сбрасывается: переживает /reload
+					local rec = PlayerRecord(entry.name, entry.surname)
+					if rec and rec.assistSerial ~= (db.battleSerial or 0) then
+						rec.assistSerial = db.battleSerial or 0
+						rec.assists = (rec.assists or 0) + 1
+					end
+				end
+			end
+		end
+	end
+end
+
 local function Prune(now)
 	if not db then return end
 	for key, entry in pairs(enemies) do
@@ -901,9 +849,6 @@ local function Prune(now)
 		elseif gone > db.keep then
 			enemies[key] = nil
 		end
-	end
-	if currentEvent and now - currentEvent.at > (db.eventKeep + 30) then
-		currentEvent = nil
 	end
 end
 
@@ -959,19 +904,15 @@ local function HealthPercent(unit)
 end
 
 --============================================================================
---  Статистика: убийства / смерти по игрокам (подход как в Spy)
+--  Статистика: убийства / смерти по игрокам
 --============================================================================
-local lastAttackerGUID, lastAttackerAt = nil, 0
-local lastKillGUID, lastKillAt = nil, 0
-local lastHitByMe = {}
-
 local function NameKeyOf(name, surname)
 	if not name or name == "" then return nil end
 	if surname and surname ~= "" then return name .. "-" .. surname end
 	return name
 end
 
-local function PlayerRecord(name, surname)
+function PlayerRecord(name, surname)
 	if not db then return nil end
 	local key = NameKeyOf(name, surname)
 	if not key then return nil end
@@ -1064,9 +1005,6 @@ local function OnPlayerDead()
 			end
 			return
 		end
-		if not guid and not hadRecap and lastAttackerGUID and (GetTime() - lastAttackerAt) < 20 then
-			guid = lastAttackerGUID
-		end
 		if not guid then return end
 
 		local rec = RecordForGUID(guid)
@@ -1075,28 +1013,6 @@ local function OnPlayerDead()
 		rec.last = GetTime()
 	end
 	resolve()
-end
-
--- Событие PARTY_KILL на Forever: (attackerGUID, targetGUID).
-local function OnPartyKill(attackerGUID, targetGUID)
-	if not db or db.stats == false then return end
-	if DisabledContent() then return end
-	if not attackerGUID or not targetGUID then return end
-	if IsSecret(attackerGUID) or IsSecret(targetGUID) then return end
-
-	attackerGUID, targetGUID = tostring(attackerGUID), tostring(targetGUID)
-	local mine = attackerGUID == UnitGUID("player") or attackerGUID == UnitGUID("pet")
-	if not mine then return end
-	if not targetGUID:find("^Player%-") then return end
-
-	local now = GetTime()
-	if lastKillGUID == targetGUID and now - lastKillAt < 2 then return end
-	lastKillGUID, lastKillAt = targetGUID, now
-
-	local rec = RecordForGUID(targetGUID)
-	if not rec then return end
-	rec.kills = (rec.kills or 0) + 1
-	rec.last = now
 end
 
 local statsTooltipHooked = false
@@ -1124,6 +1040,9 @@ local function AddStatsToTooltip(tooltip, data)
 	tooltip:AddLine("Prysya Chicken Alert", 0.56, 0.83, 1.00)
 	tooltip:AddLine(format(S.tipKills, kills), 0.45, 1.00, 0.45)
 	tooltip:AddLine(format(S.tipDeaths, deaths), 1.00, 0.55, 0.55)
+	if db.assists ~= false and (rec.assists or 0) > 0 then
+		tooltip:AddLine(format(S.tipAssists, rec.assists), 1.00, 0.75, 0.25)
+	end
 end
 
 -- ставим хук сразу здесь, не из обработчика ADDON_LOADED
@@ -1190,68 +1109,7 @@ end
 --============================================================================
 local frame
 local SyncBarToFrame
-local ROW_H   = 15
-local MAX_ROWS = 5
-
-local function UpdateHp(widget, unit)
-	local pct = HealthPercent(unit)
-	widget:SetValue(pct or 0)
-	return pct
-end
-
-local function MakeChip(parent)
-	local chip = CreateFrame("StatusBar", nil, parent, BT)
-	chip:SetMinMaxValues(0, 1)
-	chip:SetValue(0)
-	chip:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
-	if chip.SetBackdrop then
-		chip:SetBackdrop({
-			bgFile   = "Interface\\Buttons\\WHITE8X8",
-			edgeFile = "Interface\\Buttons\\WHITE8X8",
-			edgeSize = 1,
-			insets   = { left = 1, right = 1, top = 1, bottom = 1 },
-		})
-		chip:SetBackdropColor(0.08, 0.08, 0.09, 1)
-		chip:SetBackdropBorderColor(0.16, 0.16, 0.18, 1)
-	end
-
-	chip.name = chip:CreateFontString(nil, "OVERLAY")
-	SetFont(chip.name, 11)
-	chip.name:SetPoint("TOPLEFT", 5, -4)
-	chip.name:SetPoint("TOPRIGHT", -5, -4)
-	chip.name:SetJustifyH("LEFT")
-	chip.name:SetWordWrap(false)
-
-	chip.sub = chip:CreateFontString(nil, "OVERLAY")
-	SetFont(chip.sub, 9)
-	chip.sub:SetPoint("BOTTOMLEFT", 5, 3)
-	chip.sub:SetPoint("BOTTOMRIGHT", -5, 3)
-	chip.sub:SetJustifyH("LEFT")
-	chip.sub:SetWordWrap(false)
-	chip.sub:SetTextColor(0.72, 0.72, 0.78)
-
-	-- без EnableMouse: плашки не должны перехватывать перетаскивание окна
-	return chip
-end
-
-local function SetChip(chip, name, sub, classFile, unit, dim)
-	local r, g, b = ClassColor(classFile)
-	if dim then
-		r, g, b = 0.45, 0.45, 0.50
-	end
-	chip:SetStatusBarColor(r, g, b, dim and 0.10 or 0.35)
-	if chip.SetBackdropBorderColor then
-		chip:SetBackdropBorderColor(r, g, b, dim and 0.35 or 0.9)
-	end
-	chip.name:SetText(name or "\226\128\148")
-	chip.name:SetTextColor(r, g, b)
-	chip.sub:SetText(sub or "")
-	chip.entryName = tostring(name or "")
-	chip.entryClass = classFile
-	chip.unit = unit
-	chip:SetValue(0)
-	if unit then UpdateHp(chip, unit) end
-end
+local ROW_H   = 16
 
 local function ChipSub(level, faction)
 	local parts = {}
@@ -1331,7 +1189,7 @@ end
 
 local function BuildFrame()
 	frame = CreateFrame("Frame", "PrysyaChickenAlertFrame", UIParent, BT)
-	frame:SetSize(238, 92)
+	frame:SetSize(238, 48)
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
@@ -1379,35 +1237,6 @@ local function BuildFrame()
 	SetFont(frame.count, 10, "")
 	frame.count:SetPoint("RIGHT", -8, 0)
 	frame.count:SetTextColor(0.35, 0.75, 1.00)
-
-	-- пара
-	local pair = CreateFrame("Frame", nil, frame)
-	pair:SetPoint("TOPLEFT", 6, -26)
-	pair:SetPoint("TOPRIGHT", -6, -26)
-	pair:SetHeight(38)
-
-	frame.src = MakeChip(pair)
-	frame.src:SetSize(102, 38)
-	frame.src:SetPoint("LEFT", 0, 0)
-
-	frame.dst = MakeChip(pair)
-	frame.dst:SetSize(102, 38)
-	frame.dst:SetPoint("RIGHT", 0, 0)
-
-	frame.vs = pair:CreateFontString(nil, "ARTWORK")
-	SetFont(frame.vs, 9)
-	frame.vs:SetPoint("CENTER", 0, 0)
-	frame.vs:SetText("VS")
-	frame.vs:SetTextColor(0.45, 0.45, 0.50)
-
-	-- подвал
-	frame.footer = frame:CreateFontString(nil, "ARTWORK")
-	SetFont(frame.footer, 9)
-	frame.footer:SetPoint("BOTTOMLEFT", 7, 6)
-	frame.footer:SetPoint("BOTTOMRIGHT", -7, 6)
-	frame.footer:SetJustifyH("LEFT")
-	frame.footer:SetTextColor(0.55, 0.55, 0.60)
-	frame.footer:SetWordWrap(false)
 
 	-- пульс рамки
 	local pulse = 0
@@ -1605,17 +1434,21 @@ local function BuildTargetBar()
 
 		btn.label = btn:CreateFontString(nil, "OVERLAY")
 		SetFont(btn.label, 10)
-		btn.label:SetPoint("LEFT", 4, 0)
-		btn.label:SetWidth(146)
+		btn.label:SetPoint("LEFT", 6, 0)
+		btn.label:SetWidth(104)
 		btn.label:SetJustifyH("LEFT")
 		btn.label:SetWordWrap(false)
+		btn.label:SetShadowOffset(1, -1)
+		btn.label:SetShadowColor(0, 0, 0, 0.9)
 		btn.label:SetTextColor(0.45, 0.45, 0.50)
-		btn.label:SetText("\226\128\148")
+		btn.label:SetText("")
 
 		btn.right = btn:CreateFontString(nil, "OVERLAY")
 		SetFont(btn.right, 9)
-		btn.right:SetPoint("RIGHT", -4, 0)
-		btn.right:SetTextColor(0.62, 0.62, 0.68)
+		btn.right:SetPoint("RIGHT", -6, 0)
+		btn.right:SetTextColor(1, 1, 1)
+		btn.right:SetShadowOffset(1, -1)
+		btn.right:SetShadowColor(0, 0, 0, 0.9)
 
 		btn:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1638,9 +1471,9 @@ local function BuildTargetBar()
 					GameTooltip:AddLine(" ")
 					GameTooltip:AddLine(format(S.tipKills, rec.kills or 0), 0.45, 1.00, 0.45)
 					GameTooltip:AddLine(format(S.tipDeaths, rec.deaths or 0), 1.00, 0.55, 0.55)
-				end
-				if e.targetingMe then
-					GameTooltip:AddLine(format(S.tipTargeting, floor(GetTime() - e.targetingMe)), 1.00, 0.60, 0.20)
+					if db.assists ~= false and (rec.assists or 0) > 0 then
+						GameTooltip:AddLine(format(S.tipAssists, rec.assists), 1.00, 0.75, 0.25)
+					end
 				end
 			else
 				GameTooltip:AddLine(S.tipNoTarget, 0.7, 0.7, 0.7)
@@ -1670,19 +1503,11 @@ function SyncBarToFrame()
 	local left, top = FrameTopLeft()
 	if not left then return end
 	bar:ClearAllPoints()
-	bar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left + 6, (top - UIParent:GetHeight()) - 68)
+	bar:SetPoint("TOPLEFT", UIParent, "TOPLEFT", left + 6, (top - UIParent:GetHeight()) - 26)
 end
 
 local function CollectTargets()
-	local out, seen = {}, {}
-	local now = GetTime()
-	if currentEvent and now - currentEvent.at < 30 then
-		local entry = currentEvent.srcKey and enemies[currentEvent.srcKey]
-		if entry and not entry.deadAt then
-			out[#out + 1] = entry
-			seen[entry] = true
-		end
-	end
+	local out = {}
 	local list = {}
 	for _, entry in pairs(enemies) do
 		if not entry.deadAt then list[#list + 1] = entry end
@@ -1693,11 +1518,7 @@ local function CollectTargets()
 	end)
 	for i = 1, #list do
 		if #out >= BAR_SLOTS then break end
-		local entry = list[i]
-		if not seen[entry] then
-			out[#out + 1] = entry
-			seen[entry] = true
-		end
+		out[#out + 1] = list[i]
 	end
 	return out
 end
@@ -1720,17 +1541,22 @@ local function UpdateTargetBar()
 		if entry then
 			btn:SetAlpha(1)
 			if not inCombat then btn:EnableMouse(true) end
-			btn.label:SetText(entry.name or "?")
+			local label = entry.name or "?"
+			if db.assists ~= false and entry.assistAt and (GetTime() - entry.assistAt) < ASSIST_MARK_TIME then
+				label = "|cffff4040!|r " .. label
+			end
+			btn.label:SetText(label)
 			btn.label:SetTextColor(ClassColor(entry.classFile))
 
 			local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
 			local rec = db.players[statsKey]
 			local wins = (rec and rec.kills) or 0
 			local losses = (rec and rec.deaths) or 0
+			local assists = (rec and rec.assists) or 0
 			local level = (entry.level and entry.level > 0) and tostring(entry.level) or "?"
 
-			btn.right:SetText(format("%s   |cff40ff40%d|r  |cff808080/|r  |cffff4040%d|r",
-				level, wins, losses))
+			btn.right:SetText(format("%s   |cff40ff40%d|r |cff808080/|r |cffff4040%d|r |cff808080/|r |cffffd200%d|r",
+				level, wins, losses, assists))
 			btn.entry = entry
 		else
 			btn:SetAlpha(0)
@@ -1771,21 +1597,10 @@ local function Render(now)
 		return (a.name or "") < (b.name or "")
 	end)
 
-	-- показывать ли окно: только в открытом мире, не в городе
+	-- окно показываем только когда рядом есть враги-игроки
 	local disabled = DisabledContent()
 	local city = (db.hideInCities ~= false) and InCity()
-	local active = (#list > 0) or (now - state.lastSignal) < db.eventKeep
-	local show
-	if db.hideWhenEmpty ~= false then
-		show = db.shown and not disabled and not city and (#list > 0)
-	else
-		show = db.shown and not disabled and not city and (db.alwaysOpen ~= false or active)
-	end
-
-	-- в бою не скрываем окно: secure-панель всё равно не скрыть, иначе она «отвяжется»
-	if InCombatLockdown() and db.shown then
-		show = true
-	end
+	local show = db.shown and not disabled and not city and (#list > 0)
 	frame:SetShown(show)
 
 	-- панель целей обновляем всегда, даже если окно скрыто
@@ -1798,256 +1613,8 @@ local function Render(now)
 
 	frame.count:SetText(#list > 0 and tostring(#list) or "")
 
-	-- пара «кто бьёт / кого бьют»
-	local ev = currentEvent
-	local fresh = ev and (now - ev.at) < db.eventKeep
-	if fresh then
-		local srcEntry = ev.srcKey and enemies[ev.srcKey]
-		local srcUnit = (srcEntry and srcEntry.unit) or ev.srcUnit or UnitForGUID(ev.srcGUID)
-		local dstUnit
-		if ev.dstUnit and UnitExists(ev.dstUnit) then
-			dstUnit = ev.dstUnit
-		elseif ev.dstGUID == MY_GUID then
-			dstUnit = "player"
-		else
-			dstUnit = UnitForGUID(ev.dstGUID)
-		end
-
-		local srcName = (srcEntry and srcEntry.displayName) or ev.srcDisplay or S.unknown
-		local srcLevel = (srcEntry and srcEntry.level) or ev.srcLevel
-		local srcFaction = (srcEntry and srcEntry.faction) or ev.srcFaction
-		local srcClass = (srcEntry and srcEntry.classFile) or ev.srcClass
-
-		SetChip(frame.src, srcName, ChipSub(srcLevel, srcFaction), srcClass, srcUnit, false)
-
-		local dstName, dstClass, dstLevel
-		if ev.dstGUID == MY_GUID then
-			dstName = S.you
-			dstClass = select(2, UnitClass("player"))
-			dstLevel = UnitLevel("player")
-		else
-			dstName = ev.dstDisplay or S.unknown
-			if dstUnit then
-				dstClass = select(2, UnitClass(dstUnit))
-				dstLevel = UnitLevel(dstUnit)
-			end
-		end
-		SetChip(frame.dst, dstName, ChipSub(dstLevel, nil), dstClass, dstUnit, false)
-	else
-		SetChip(frame.src, S.quiet, "", nil, nil, true)
-		SetChip(frame.dst, "\226\128\148", "", nil, nil, true)
-	end
-
-	-- подвал
-	local info = ZONE_INFO[zoneType]
-	local zoneText, zr, zg, zb
-	if info then
-		zoneText, zr, zg, zb = info[1], info[2], info[3], info[4]
-	else
-		zoneText, zr, zg, zb = S.zoneUnknown, 0.6, 0.6, 0.6
-	end
-	local hex = format("%02x%02x%02x", floor(zr * 255 + 0.5), floor(zg * 255 + 0.5), floor(zb * 255 + 0.5))
-	local pvp = UnitIsPVP("player")
-	local pvpText = pvp and S.pvpOn or S.pvpOff
-	local pvpHex = pvp and "ff5050" or "808080"
-	local footerText = Colorize(zoneText, hex) .. "  |  " .. Colorize(pvpText, pvpHex)
-	frame.footer:SetText(footerText)
-
-	-- высота (нижний край окна неподвижен, поэтому растущий список уходит вверх)
-	frame:SetHeight(92 + min(#list, BAR_SLOTS) * ROW_H)
-end
-
---============================================================================
---  Боевой лог
---============================================================================
-local lastAttack = { guid = nil, at = 0 }
-local lastAllyAlert = 0
-local lastPair = { key = nil, at = 0 }
-
-local function LogName(guid, name)
-	local unit = guid and guidToUnit[guid]
-	local entry
-	if unit then
-		local n, s = NameParts(unit)
-		entry = n and enemies[NameKeyFor(n, s)]
-	end
-	if entry and entry.displayName then
-		return entry.displayName, entry.name, entry.surname
-	end
-	if name and name ~= "" and not IsSecret(name) then
-		return name, name, nil
-	end
-	return S.unknown, nil, nil
-end
-
-local function OnCombatLog()
-	if not db then return end
-	if DisabledContent() then return end
-
-	local _, subevent, _, srcGUID, srcName, srcFlags, _, dstGUID, dstName, dstFlags = CombatLogGetCurrentEventInfo()
-	if not subevent then return end
-	if IsSecret(srcGUID) or IsSecret(dstGUID) then return end
-
-	local now = GetTime()
-
-	-- мои удары по игрокам: по ним засчитываем килл, когда цель умирает
-	local myPet = UnitGUID("pet")
-	if dstGUID and (srcGUID == MY_GUID or (myPet and srcGUID == myPet))
-		and has(dstFlags or 0, CL.TYPE_PLAYER) then
-		lastHitByMe[dstGUID] = now
-	end
-
-	if subevent == "UNIT_DIED" then
-		if dstGUID and lastHitByMe[dstGUID] and (now - lastHitByMe[dstGUID]) < 10 then
-			OnPartyKill(MY_GUID, dstGUID)
-			lastHitByMe[dstGUID] = nil
-		end
-		return
-	end
-	if subevent == "PARTY_KILL" then
-		OnPartyKill(srcGUID, dstGUID)
-		return
-	end
-
-	if not (subevent:find("DAMAGE", 1, true) or subevent:find("MISSED", 1, true)) then
-		return
-	end
-	if not srcGUID or not dstGUID or srcGUID == dstGUID then return end
-
-	srcFlags = srcFlags or 0
-	dstFlags = dstFlags or 0
-
-	-- источник: игрок или пет/страж игрока
-	local srcIsPlayer = has(srcFlags, CL.TYPE_PLAYER)
-	local srcIsPet = has(srcFlags, CL.CONTROL_PLAYER)
-		and (has(srcFlags, CL.TYPE_PET) or has(srcFlags, CL.TYPE_GUARDIAN))
-	if not (srcIsPlayer or srcIsPet) then return end
-
-	-- цель: игрок (или его пет), либо что-то наше
-	local dstIsPlayer = has(dstFlags, CL.TYPE_PLAYER) or has(dstFlags, CL.TYPE_PET)
-	local dstMine = has(dstFlags, CL.MINE)
-	if not (dstIsPlayer or dstMine) then return end
-
-	-- друг по нам не бьёт
-	if has(srcFlags, CL.FRIENDLY) then return end
-	local srcGroup = has(srcFlags, CL.MINE) or has(srcFlags, CL.PARTY) or has(srcFlags, CL.RAID)
-	if srcGroup then return end
-
-	local mine = dstMine or dstGUID == MY_GUID
-
-	-- запоминаем, кто нас бьёт (пригодится, если смерть не попадёт в death recap)
-	if mine and srcIsPlayer and srcGUID ~= MY_GUID then
-		lastAttackerGUID = srcGUID
-		lastAttackerAt = now
-	end
-
-	local srcDisplay = LogName(srcGUID, srcName)
-	local srcUnit = guidToUnit[srcGUID]
-	local srcEntry
-
-	if srcUnit then
-		local n, s = NameParts(srcUnit)
-		srcEntry = n and enemies[NameKeyFor(n, s)]
-	end
-
-	if srcEntry then
-		srcEntry.seen = now
-		srcEntry.deadAt = nil
-	end
-
-	-- если плашки нет, но игрок светится в логе — показываем его по имени
-	if not srcEntry and srcIsPlayer then
-		local name, surname
-		local known = knownNames[srcGUID]
-		if known then
-			name, surname = known[1], known[2]
-		elseif srcName and not IsSecret(srcName) and srcName ~= "" then
-			name, surname = srcName:match("^([^%s]+)%s+(.+)$")
-			if not name then
-				name, surname = srcName, nil
-			end
-		end
-
-		local key = name and NameKeyFor(name, surname)
-		if key then
-			local logged = enemies[key]
-			if not logged then
-				logged = NewEnemy(now)
-				logged.name = name
-				logged.surname = surname
-				logged.displayName = name .. (surname and (" " .. surname) or "")
-				logged.fromLog = true
-				enemies[key] = logged
-				if db.debug then
-					Print("нашёл (лог): " .. logged.displayName)
-				end
-			end
-			logged.seen = now
-			logged.deadAt = nil
-			srcEntry = logged
-			srcDisplay = logged.displayName
-		end
-	end
-
-	local srcKey = srcEntry and NameKeyFor(srcEntry.name, srcEntry.surname) or nil
-
-	-- имя жертвы
-	local dstDisplay
-	if dstGUID == MY_GUID then
-		dstDisplay = S.you
-	elseif dstName and not IsSecret(dstName) and dstName ~= "" then
-		dstDisplay = dstName
-	else
-		dstDisplay = S.unknown
-	end
-
-	currentEvent = {
-		srcGUID    = srcGUID,
-		srcUnit    = srcUnit,
-		srcKey     = srcKey,
-		srcDisplay = srcDisplay,
-		srcClass   = srcEntry and srcEntry.classFile,
-		srcLevel   = srcEntry and srcEntry.level,
-		srcFaction = srcEntry and srcEntry.faction,
-		dstGUID    = dstGUID,
-		dstDisplay = dstDisplay,
-		mine       = mine,
-		at         = now,
-	}
-	state.lastSignal = now
-
-	-- алерты
-	if mine then
-		if lastAttack.guid ~= srcGUID or now - lastAttack.at > 4 then
-			lastAttack.guid = srcGUID
-			lastAttack.at = now
-			local sub = ChipSub(srcEntry and srcEntry.level, srcEntry and srcEntry.faction)
-			ShowBanner("you", srcDisplay, sub, srcEntry and srcEntry.classFile)
-			if db.sounds.attack then
-				PlaySoundChoice("attack")
-			end
-			StartFlash()
-			if frame and frame.pulse then
-				frame.pulse(0.95, 0.20, 0.15)
-			end
-		end
-	else
-		local key = srcGUID .. ":" .. dstGUID
-		if lastPair.key ~= key or now - lastPair.at > 12 then
-			lastPair.key = key
-			lastPair.at = now
-			if db.alertAllies ~= false and now - lastAllyAlert > 12 then
-				lastAllyAlert = now
-				ShowBanner("ally", srcDisplay, srcDisplay .. " -> " .. dstDisplay, srcEntry and srcEntry.classFile)
-				if db.sounds.pvp then
-					PlaySoundChoice("pvp")
-				end
-			end
-			if frame and frame.pulse then
-				frame.pulse(0.95, 0.60, 0.15)
-			end
-		end
-	end
+	-- высота идёт за числом полосок (шапка + список)
+	frame:SetHeight(32 + min(#list, BAR_SLOTS) * ROW_H)
 end
 
 --============================================================================
@@ -2065,6 +1632,7 @@ ticker:SetScript("OnUpdate", function(_, elapsed)
 	if not DisabledContent() then
 		ScanNameplates(now)
 	end
+	ApplyAssists(now)
 	Prune(now)
 	Render(now)
 
@@ -2125,8 +1693,7 @@ local function BuildMinimapButton()
 	local icon = minimapButton:CreateTexture(nil, "BACKGROUND")
 	icon:SetSize(20, 20)
 	icon:SetPoint("CENTER")
-	icon:SetTexture("Interface\\Icons\\INV_Misc_Spyglass_03")
-	icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	icon:SetTexture("Interface\\AddOns\\PrysyaChickenAlert\\Textures\\RoosterIcon")
 	minimapButton.icon = icon
 
 	local border = minimapButton:CreateTexture(nil, "OVERLAY")
@@ -2216,7 +1783,7 @@ local function BuildOptionsPanel()
 	end
 
 	local function NewPage(name, height)
-		local page = CreateFrame("Frame", nil, UIParent, BT)
+		local page = CreateFrame("Frame", FrameName("Page"), UIParent, BT)
 		page.name = name
 		page.refreshers = {}
 		page.rowY = -(TITLE_Y + 32)
@@ -2440,8 +2007,6 @@ local function BuildOptionsPanel()
 	end
 
 	local function TestAlert()
-		db.alwaysOpen = true
-		db.shown = true
 		ShowBanner("you", myName or UnitName("player") or "Test",
 			ChipSub(UnitLevel("player"), UnitFactionGroup("player")),
 			select(2, UnitClass("player")))
@@ -2491,12 +2056,8 @@ local function BuildOptionsPanel()
 	local showWindow = CreateFrame("Button", FrameName("AboutShow"), about, "UIPanelButtonTemplate")
 	showWindow:SetSize(190, 24)
 	showWindow:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -20)
-	showWindow:SetText(S.optShowWindow)
-	showWindow:SetScript("OnClick", function()
-		db.alwaysOpen = true
-		db.shown = true
-		Render()
-	end)
+	showWindow:SetText(S.optTest)
+	showWindow:SetScript("OnClick", TestAlert)
 
 	--------------------------------------------------------------------------
 	-- Общие
@@ -2507,8 +2068,6 @@ local function BuildOptionsPanel()
 	Check(general, S.optShow, function() return db.shown end, function(v) db.shown = v end)
 	Check(general, S.optBar, function() return db.targetBar end, function(v) db.targetBar = v end)
 	Check(general, S.optLock, function() return db.locked end, function(v) db.locked = v end)
-	Check(general, S.optAlwaysOpen, function() return db.alwaysOpen ~= false end, function(v) db.alwaysOpen = v end)
-	Check(general, S.optHideEmpty, function() return db.hideWhenEmpty ~= false end, function(v) db.hideWhenEmpty = v end)
 
 	Header(general, S.secWhere)
 	Check(general, S.optHideCities, function() return db.hideInCities ~= false end, function(v) db.hideInCities = v end)
@@ -2558,7 +2117,9 @@ local function BuildOptionsPanel()
 
 	Header(behavior, S.secTiming)
 	Stepper(behavior, S.optKeep, 3, 30, 1, function() return db.keep end, function(v) db.keep = v end)
-	Stepper(behavior, S.optEventKeep, 5, 60, 5, function() return db.eventKeep end, function(v) db.eventKeep = v end)
+
+	Header(behavior, S.secAssists)
+	Check(behavior, S.optAssists, function() return db.assists ~= false end, function(v) db.assists = v end, S.optAssistsHint)
 
 	Header(behavior, S.secActions)
 	Button(behavior, S.optNameplates, function()
@@ -2568,7 +2129,6 @@ local function BuildOptionsPanel()
 	end)
 	Button(behavior, S.optClear, function()
 		wipe(enemies)
-		currentEvent = nil
 		Print(S.cleared)
 		Render()
 	end, nil, 150)
@@ -2704,9 +2264,9 @@ local function DebugPrint()
 		tostring(GetCvarBool("nameplateShowFriendlyPlayers")),
 		tostring(GetCvarValue("nameplateDistance")),
 		tostring(GetCvarValue("nameplateMaxDistance"))))
-	Print(format("окно: %s | alwaysOpen: %s | hideInCities: %s",
+	Print(format("окно: %s | shown: %s | hideInCities: %s",
 		tostring(frame and frame:IsShown()),
-		tostring(db.alwaysOpen ~= false),
+		tostring(db.shown ~= false),
 		tostring(db.hideInCities ~= false)))
 
 	local total = 0
@@ -2760,15 +2320,10 @@ local function DebugPrint()
 				tostring(btn.macro or ""):gsub("\n", " / ")))
 		end
 	end
-	Print(format("окно: %s | всегда: %s | сигнал: %s",
-		tostring(frame and frame:IsShown()), tostring(db.alwaysOpen ~= false),
+	Print(format("окно: %s | включено: %s | сигнал: %s",
+		tostring(frame and frame:IsShown()), tostring(db.shown ~= false),
 		state.lastSignal > 0 and format("%.1f сек назад", GetTime() - state.lastSignal) or "нет"))
 
-	if currentEvent then
-		Print(format("последняя стычка: %s -> %s (%.1f сек назад)",
-			tostring(currentEvent.srcDisplay), tostring(currentEvent.dstDisplay),
-			GetTime() - currentEvent.at))
-	end
 	Print("в бою: " .. tostring(InCombatLockdown()) .. " | бар обновится после боя: " .. tostring(barDirty))
 end
 
@@ -2779,9 +2334,8 @@ local function HandleCommand(msg)
 	rest = rest or ""
 
 	if cmd == "" or cmd == "toggle" then
-		db.alwaysOpen = (db.alwaysOpen == false)
-		db.shown = true
-		Print(db.alwaysOpen and S.shown or S.hidden)
+		db.shown = not db.shown
+		Print(db.shown and S.shown or S.hidden)
 		Render()
 	elseif cmd == "bar" then
 		db.targetBar = not db.targetBar
@@ -2850,7 +2404,6 @@ local function HandleCommand(msg)
 		end
 	elseif cmd == "clear" then
 		wipe(enemies)
-		currentEvent = nil
 		Print(S.cleared)
 		Render()
 	elseif cmd == "reset" then
@@ -2879,8 +2432,8 @@ local function HandleCommand(msg)
 		local rec = key and db.players[key]
 		Print(format("юнит: %s | ключ: %s", unit, tostring(key or "?")))
 		if rec then
-			Print(format("запись: %s | вы убили: %d | вас убивали: %d",
-				tostring(rec.name or "?"), rec.kills or 0, rec.deaths or 0))
+			Print(format("запись: %s | вы убили: %d | вас убивали: %d | ассисты: %d",
+				tostring(rec.name or "?"), rec.kills or 0, rec.deaths or 0, rec.assists or 0))
 		else
 			Print("записи по этому игроку нет")
 		end
@@ -2918,6 +2471,21 @@ local function AddEvent(name)
 	pcall(events.RegisterEvent, events, name)
 end
 
+-- Событие только для одного юнита, чтобы не ловить UNIT_HEALTH всех неймплейтов.
+local function AddUnitEvent(name, unit)
+	if C_EventUtils and C_EventUtils.IsEventValid and not C_EventUtils.IsEventValid(name) then
+		if db and db.debug then
+			Print("событие недоступно: " .. tostring(name))
+		end
+		return
+	end
+	if events.RegisterUnitEvent then
+		local ok = pcall(events.RegisterUnitEvent, events, name, unit)
+		if ok then return end
+	end
+	pcall(events.RegisterEvent, events, name)
+end
+
 local function OnNamePlateAdded(_, unit)
 	if not db or not unit then return end
 	plateUnits[unit] = true
@@ -2941,7 +2509,6 @@ local function OnWorld()
 	myName, mySurname = NameParts("player")
 	UpdateZone()
 	state.lastSignal = 0
-	wipe(lastHitByMe)
 
 	-- максимальная дальность неймплейтов
 	if not InCombatLockdown() then
@@ -2950,7 +2517,6 @@ local function OnWorld()
 	end
 	if DisabledContent() then
 		wipe(enemies)
-		currentEvent = nil
 	end
 	if db and not db.nameplatesChecked then
 		db.nameplatesChecked = true
@@ -3011,8 +2577,6 @@ events:SetScript("OnEvent", function(_, event, ...)
 	elseif event == "UPDATE_MOUSEOVER_UNIT" then
 		ScanUnit("mouseover", GetTime())
 		Render()
-	elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
-		-- боевой лог в Midnight недоступен аддонам; событие не регистрируем
 	elseif event == "PLAYER_DEAD" then
 		OnPlayerDead()
 	elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED_INDOORS" then
@@ -3023,6 +2587,15 @@ events:SetScript("OnEvent", function(_, event, ...)
 		if barDirty then
 			ApplyBarVisibility()
 			UpdateTargetBar()
+		end
+	elseif event == "PLAYER_REGEN_DISABLED" then
+		-- новая битва: номер растёт и сохраняется, ассисты снова дают +1
+		db.battleSerial = (db.battleSerial or 0) + 1
+	elseif event == "UNIT_HEALTH" then
+		-- HP в бою секретное, поэтому ловим сам факт изменения здоровья
+		local unit = ...
+		if unit == "player" and UnitAffectingCombat("player") then
+			state.lastHealthEventAt = GetTime()
 		end
 	end
 end)
@@ -3039,4 +2612,6 @@ AddEvent("ZONE_CHANGED")
 AddEvent("ZONE_CHANGED_NEW_AREA")
 AddEvent("ZONE_CHANGED_INDOORS")
 AddEvent("PLAYER_REGEN_ENABLED")
+AddEvent("PLAYER_REGEN_DISABLED")
+AddUnitEvent("UNIT_HEALTH", "player")
 

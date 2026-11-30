@@ -1,6 +1,6 @@
 # 0001 — Prysya Chicken Alert
 
-Status: Accepted · Date: 2026-11-28
+Status: Partially superseded by 0005 (блок «кто кого» убран, список — полоски) and 0007 (окно только при врагах) · Date: 2026-11-28
 
 ## Problem Statement
 
@@ -43,7 +43,7 @@ Status: Accepted · Date: 2026-11-28
 13. As a player, I want that score in the row and in the tooltip, so that I see it both quickly and in detail.
 14. As a player, I want the window to hide in cities, sanctuaries, dungeons, raids and battlegrounds, so that it doesn't clutter PvE and instanced PvP.
 15. As a player, I want the window to hide when no enemies are nearby, so that the screen stays clean.
-16. As a player, I want an option to always show the window in the open world, so that I can choose between Spy-like and event-like behavior.
+16. As a player, I want an option to always show the window in the open world, so that I can choose between always-on and event-like behavior.
 17. As a player, I want to drag the window out of combat and lock it, so that I can place it and not move it accidentally.
 18. As a player, I want the target bar to stay attached to the window during combat, so that it doesn't float on screen.
 19. As a player, I want a settings page with author and version plus categories, so that I can find options quickly.
@@ -90,7 +90,6 @@ Status: Accepted · Date: 2026-11-28
   - враг бьёт союзника, оба в бою — баннер;
   - `/chicken debug` и `/chicken debug on` дают осмысленный вывод;
   - в BugSack чисто после `/reload`.
-- Эталон для сравнения — Spy (Forever): он тоже читает неймплейты и не использует боевой лог.
 - Отдельного автотеста UI нет: поведение завязано на защищённые API и живой клиент.
 
 ## Out of Scope
