@@ -1171,6 +1171,8 @@ local UpdateScrollbar
 local ScrollBy
 local Render
 local OpenOptions
+local barDirty = false
+local layoutDirty = false
 local ROW_H   = 16          -- базовая высота строки, если настройка ещё не создана
 local HEADER_H = 20
 local ROWS_TOP = 26         -- шапка + отступ
@@ -1630,8 +1632,6 @@ end
 --  UI: панель целей
 --============================================================================
 local bar
-local barDirty = false
-local layoutDirty = false
 
 local function TargetMacro(entry)
 	if not entry then return "" end
@@ -1779,7 +1779,7 @@ function ApplyLayout()
 	db.width = w
 	frame:SetSize(w, h)
 	if frame.SetResizeBounds then
-		pcall(frame.SetResizeBounds, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H, MAX_W, ROWS_TOP + BAR_POOL * 28 + FOOTER_H)
+		pcall(frame.SetResizeBounds, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H, MAX_W, ROWS_TOP + BAR_POOL * rowH + FOOTER_H)
 	elseif frame.SetMinResize then
 		pcall(frame.SetMinResize, frame, MIN_W, ROWS_TOP + rowH + FOOTER_H)
 	end
@@ -1870,7 +1870,6 @@ local function UpdateTargetBar()
 		lastRows, lastOffset = rows, offset
 	end
 	lastListCount = #list
-	local labelW = max(40, bar:GetWidth() - 100)
 	for i = 1, BAR_POOL do
 		local btn = bar.buttons[i]
 		local entry = (i <= rows) and list[offset + i] or nil
@@ -1881,7 +1880,6 @@ local function UpdateTargetBar()
 				btn.macro = macro
 			end
 		end
-		btn.label:SetWidth(labelW)
 		if entry then
 			btn:SetAlpha(1)
 			if not inCombat then btn:EnableMouse(true) end
@@ -1949,10 +1947,12 @@ function Render(now)
 	-- окно показываем только когда рядом есть враги-игроки
 	local disabled = DisabledContent()
 	local city = (db.hideInCities ~= false) and InCity()
-	local show = db.shown and not disabled and not city and (#list > 0)
-	-- если бой начался при показанном окне, держим его до конца боя
-	if InCombatLockdown() and combatWindowPinned and db.shown and not disabled and not city then
-		show = true
+	local show
+	if InCombatLockdown() then
+		-- в бою видимость заморожена: показываем только если окно было открыто до боя
+		show = combatWindowPinned and db.shown and not disabled and not city
+	else
+		show = db.shown and not disabled and not city and (#list > 0)
 	end
 	frame:SetShown(show)
 
