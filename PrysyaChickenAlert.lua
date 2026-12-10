@@ -131,6 +131,7 @@ if GetLocale() == "ruRU" then
 		optSoundAttack = "Звук: вас атакуют",
 		optSoundPvp    = "Звук: рядом идёт PvP",
 		optSoundEnemy  = "Звук: рядом новый враг",
+		optSoundThreat = "Звук: рядом опасный игрок (бил или убивал вас)",
 		optWarnTargeted  = "Предупреждать, когда вас берут в цель",
 		optSoundTargeted = "Звук: вас взяли в цель",
 		soundPick        = "Звук события",
@@ -264,6 +265,7 @@ else
 		optSoundAttack = "Sound: you are attacked",
 		optSoundPvp    = "Sound: nearby PvP",
 		optSoundEnemy  = "Sound: new enemy nearby",
+		optSoundThreat = "Sound: dangerous player nearby (hit or killed you)",
 		optWarnTargeted  = "Warn when someone targets you",
 		optSoundTargeted = "Sound: someone targeted you",
 		soundPick        = "Event sound",
@@ -365,12 +367,13 @@ local defaults = {
 	players         = {},
 	minimap         = true,
 	minimapAngle    = 0.45,
-	sounds          = { attack = true, pvp = false, enemy = false, targeted = true },
+	sounds          = { attack = true, pvp = false, enemy = false, targeted = true, threat = true },
 	soundChoices    = {
 		attack   = "RAID_WARNING",
 		pvp      = "MAP_PING",
 		enemy    = "MAP_PING",
 		targeted = "RAID_WARNING",
+		threat   = "RAID_WARNING",
 	},
 }
 
@@ -577,6 +580,8 @@ end
 -- поэтому учёт врагов идёт по юниту/имени.
 local guidToUnit = {}
 local knownNames = {}
+local threatSoundAt = {}
+local threatSoundGlobalAt = 0
 
 -- Ассист: враг в бою держал в цели игрока. Пометка живёт 30 секунд,
 -- в статистику +1 за битву (db.battleSerial растёт при входе в бой).
@@ -648,6 +653,18 @@ local function ScanUnit(unit, now)
 		entry.displayName = name .. (surname and (" " .. surname) or "")
 		enemies[key] = entry
 		RefreshEnemyInfo(entry, unit, now, true)
+		local statsKey = surname and (name .. "-" .. surname) or name
+		local history = db.players[statsKey]
+		local threat = history and ((history.deaths or 0) > 0 or (history.assists or 0) > 0)
+		if threat then
+			entry.threat = true
+			if db.sounds.threat ~= false and now - (threatSoundAt[key] or 0) > 30
+				and now - threatSoundGlobalAt > 2 then
+				threatSoundAt[key] = now
+				threatSoundGlobalAt = now
+				PlaySoundChoice("threat")
+			end
+		end
 		if db.sounds.enemy and IsPvPZone(zoneType) then
 			PlaySoundChoice("enemy")
 		end
@@ -824,6 +841,7 @@ local function ApplyAssists(now)
 		if targeted and not entry.deadAt then
 			local okCombat, inCombat = pcall(UnitAffectingCombat, entry.unit or "")
 			if okCombat and inCombat then
+				entry.lastHitAt = now
 				-- алерт «вас атакуют» не зависит от галочки ассистов
 				if now - lastAttackAlertAt > ATTACK_ALERT_COOLDOWN then
 					lastAttackAlertAt = now
@@ -1006,6 +1024,19 @@ local function OnPlayerDead()
 	if not db or db.stats == false then return end
 	if DisabledContent() then return end
 
+	local function recentAttackerKey(window)
+		local bestKey, bestAt
+		for key, entry in pairs(enemies) do
+			local at = entry.lastHitAt
+			if at and (not bestAt or at > bestAt) then
+				bestKey, bestAt = key, at
+			end
+		end
+		if bestKey and GetTime() - (bestAt or 0) <= (window or 15) then
+			return bestKey
+		end
+	end
+
 	local attempt = 0
 	local function resolve()
 		attempt = attempt + 1
@@ -1016,9 +1047,19 @@ local function OnPlayerDead()
 			end
 			return
 		end
-		if not guid then return end
 
-		local rec = RecordForGUID(guid)
+		local rec
+		if guid then
+			rec = RecordForGUID(guid)
+		end
+		-- recap не дал убийцу (секретный GUID) — берём последнего, кто наносил урон
+		if not rec then
+			local key = recentAttackerKey(15)
+			local entry = key and enemies[key]
+			if entry then
+				rec = PlayerRecord(entry.name, entry.surname)
+			end
+		end
 		if not rec then return end
 		rec.deaths = (rec.deaths or 0) + 1
 		rec.last = GetTime()
@@ -1040,7 +1081,12 @@ local function AddStatsToTooltip(tooltip, data)
 		local _, u = tooltip:GetUnit()
 		unit = u
 	end
-	if not unit or unit == "player" then return end
+	if IsSecret(unit) or type(unit) ~= "string" or unit == "" then return end
+	if unit == "player" then return end
+	local okPlayer, isPlayer = pcall(UnitIsPlayer, unit)
+	if not okPlayer or IsSecret(isPlayer) or isPlayer ~= true then return end
+	local okEnemy, isEnemy = pcall(UnitIsEnemy, "player", unit)
+	if not okEnemy or IsSecret(isEnemy) or isEnemy ~= true then return end
 	local name, surname = NameParts(unit)
 	local key = NameKeyOf(name, surname)
 	local rec = key and db.players[key]
@@ -1134,7 +1180,9 @@ local BAR_POOL = 24         -- максимум строк (пул secure-кно
 local scrollOffset = 0
 local lastListCount = 0
 local lastList = {}
+local lastRows, lastOffset
 local combatView
+local combatWindowPinned = false
 
 local function RowHeight()
 	return max(14, min(28, (db and db.rowHeight) or ROW_H))
@@ -1148,6 +1196,15 @@ local function WindowRows()
 	local h = (db and db.height) or (ROWS_TOP + 5 * RowHeight() + FOOTER_H)
 	local rows = floor((h - ROWS_TOP - FOOTER_H) / RowHeight())
 	return max(1, min(BAR_POOL, rows))
+end
+
+-- Во время ручного ресайза строки считаем от текущей высоты фрейма.
+local function CurrentRows()
+	if frame and frame.sizing then
+		local rowH = RowHeight()
+		return max(1, min(BAR_POOL, floor((frame:GetHeight() - ROWS_TOP - FOOTER_H) / rowH)))
+	end
+	return WindowRows()
 end
 
 local function ChipSub(level, faction)
@@ -1284,9 +1341,9 @@ local function BuildFrame()
 	frame.title:SetText(S.title)
 
 	local gear = CreateFrame("Button", nil, header)
-	gear:SetSize(16, 16)
+	gear:SetSize(18, 18)
 	gear:SetPoint("RIGHT", -4, 0)
-	gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+	gear:SetNormalTexture("Interface\\AddOns\\PrysyaChickenAlert\\Textures\\GearIcon")
 	gear:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
 	gear:SetScript("OnClick", function()
 		if OpenOptions then OpenOptions() end
@@ -1295,8 +1352,8 @@ local function BuildFrame()
 	frame.gear = gear
 
 	local lock = CreateFrame("Button", nil, header)
-	lock:SetSize(16, 16)
-	lock:SetPoint("RIGHT", gear, "LEFT", -4, 0)
+	lock:SetSize(18, 18)
+	lock:SetPoint("RIGHT", gear, "LEFT", -2, 0)
 	lock.icon = lock:CreateTexture(nil, "ARTWORK")
 	lock.icon:SetAllPoints()
 	lock:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
@@ -1307,13 +1364,15 @@ local function BuildFrame()
 	IconTip(lock, S.tipLock)
 	frame.lock = lock
 
+	local grip
+
 	function frame.UpdateLock()
 		local tex = db.locked
-			and "Interface\\Buttons\\LockButton-Locked-Up"
-			or "Interface\\Buttons\\LockButton-Unlocked-Up"
+			and "Interface\\AddOns\\PrysyaChickenAlert\\Textures\\LockIcon"
+			or "Interface\\AddOns\\PrysyaChickenAlert\\Textures\\UnlockIcon"
 		lock.icon:SetTexture(tex)
+		if grip then grip:SetShown(not db.locked) end
 	end
-	frame.UpdateLock()
 
 	-- футер: счётчик/радиус слева, грип справа
 	frame.footer = frame:CreateFontString(nil, "ARTWORK")
@@ -1324,7 +1383,7 @@ local function BuildFrame()
 	frame.footer:SetTextColor(0.55, 0.55, 0.60)
 	frame.footer:SetWordWrap(false)
 
-	local grip = CreateFrame("Button", nil, frame)
+	grip = CreateFrame("Button", nil, frame)
 	grip:SetSize(16, 16)
 	grip:SetPoint("BOTTOMRIGHT", -2, 2)
 	grip:EnableMouse(true)
@@ -1348,8 +1407,8 @@ local function BuildFrame()
 
 	local function FinishResize()
 		if not frame.sizing then return end
-		frame:StopMovingOrSizing()
 		frame.sizing = false
+		frame.sizeStart = nil
 		local rowH = RowHeight()
 		local minH = ROWS_TOP + rowH + FOOTER_H
 		local maxH = ROWS_TOP + BAR_POOL * rowH + FOOTER_H
@@ -1358,6 +1417,12 @@ local function BuildFrame()
 		db.width = floor(w + 0.5)
 		-- db.height — желаемая высота до снапа, чтобы смена rowHeight не теряла строки
 		db.height = floor(h + 0.5)
+		if InCombatLockdown() then
+			-- в бою панель не переложить: применим размер после боя
+			barDirty = true
+			layoutDirty = true
+			return
+		end
 		ApplyLayout()
 		Render()
 	end
@@ -1366,14 +1431,22 @@ local function BuildFrame()
 		if button ~= "LeftButton" then return end
 		if InCombatLockdown() then return end
 		if db.locked then return end
+		local scale = UIParent:GetEffectiveScale()
+		local x, y = GetCursorPosition()
+		frame.sizeStart = {
+			x = x / scale,
+			y = y / scale,
+			w = frame:GetWidth(),
+			h = frame:GetHeight(),
+		}
 		frame.sizing = true
-		frame:StartSizing("BOTTOMRIGHT")
 	end)
 	grip:SetScript("OnMouseUp", FinishResize)
 	frame:SetScript("OnMouseUp", function()
 		if frame.sizing then FinishResize() end
 	end)
 	frame.grip = grip
+	frame.UpdateLock()
 
 	-- тонкий ползунок справа от списка
 	local sb = CreateFrame("Frame", nil, frame)
@@ -1397,12 +1470,29 @@ local function BuildFrame()
 		frame.pulseColor = { r, g, b }
 	end
 	frame:SetScript("OnUpdate", function(self, elapsed)
-		if self.sizing and IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
-			FinishResize()
-		end
-		if (self.moving or self.sizing) and SyncBarToFrame then
+		if self.sizing then
+			if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then
+				FinishResize()
+			else
+				local st = self.sizeStart
+				if st then
+					local scale = UIParent:GetEffectiveScale()
+					local cx, cy = GetCursorPosition()
+					cx, cy = cx / scale, cy / scale
+					local rowH = RowHeight()
+					local minH = ROWS_TOP + rowH + FOOTER_H
+					local maxH = ROWS_TOP + BAR_POOL * rowH + FOOTER_H
+					local w = max(MIN_W, min(MAX_W, st.w + (cx - st.x)))
+					local h = max(minH, min(maxH, st.h + (st.y - cy)))
+					self:SetSize(w, h)
+				end
+			end
+			if self.sizing and SyncBarToFrame then
+				SyncBarToFrame()
+				if UpdateScrollbar then UpdateScrollbar(lastListCount) end
+			end
+		elseif self.moving and SyncBarToFrame then
 			SyncBarToFrame()
-			if UpdateScrollbar then UpdateScrollbar(lastListCount) end
 		end
 		if pulse > 0 then
 			wasPulsing = true
@@ -1661,14 +1751,21 @@ end
 local function LayoutBar()
 	if not bar then return end
 	local rowH = RowHeight()
-	local rows = WindowRows()
-	local w = WindowWidth() - 12
+	local rows, w
+	if frame and frame.sizing then
+		rows = CurrentRows()
+		w = max(MIN_W - 12, min(MAX_W - 12, frame:GetWidth() - 12))
+	else
+		rows = WindowRows()
+		w = WindowWidth() - 12
+	end
 	bar:SetSize(w, rows * rowH)
 	for i = 1, BAR_POOL do
 		local btn = bar.buttons[i]
 		btn:ClearAllPoints()
 		btn:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
 		btn:SetSize(w, rowH)
+		btn.label:SetWidth(max(40, w - 100))
 	end
 end
 
@@ -1723,7 +1820,7 @@ function UpdateScrollbar(count)
 		sb:Hide()
 		return
 	end
-	local rows = (InCombatLockdown() and combatView and combatView.rows) or WindowRows()
+	local rows = (InCombatLockdown() and combatView and combatView.rows) or CurrentRows()
 	if count <= rows then
 		sb:Hide()
 		return
@@ -1754,7 +1851,11 @@ local function UpdateTargetBar()
 	local list, rows, offset
 	if inCombat then
 		if not combatView then
-			combatView = { list = lastList, offset = scrollOffset, rows = WindowRows() }
+			combatView = {
+				list = lastList,
+				offset = lastOffset or scrollOffset,
+				rows = lastRows or WindowRows(),
+			}
 		end
 		list = combatView.list
 		rows = combatView.rows
@@ -1762,10 +1863,11 @@ local function UpdateTargetBar()
 	else
 		list = CollectTargets()
 		lastList = list
-		rows = WindowRows()
+		rows = CurrentRows()
 		local maxOff = max(0, #list - rows)
 		if scrollOffset > maxOff then scrollOffset = maxOff end
 		offset = scrollOffset
+		lastRows, lastOffset = rows, offset
 	end
 	lastListCount = #list
 	local labelW = max(40, bar:GetWidth() - 100)
@@ -1783,15 +1885,18 @@ local function UpdateTargetBar()
 		if entry then
 			btn:SetAlpha(1)
 			if not inCombat then btn:EnableMouse(true) end
+			local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
+			local rec = db.players[statsKey]
 			local label = entry.name or "?"
-			if db.assists ~= false and entry.assistAt and (GetTime() - entry.assistAt) < ASSIST_MARK_TIME then
+			local liveMark = db.assists ~= false and entry.assistAt
+				and (GetTime() - entry.assistAt) < ASSIST_MARK_TIME
+			local historyMark = rec and ((rec.deaths or 0) > 0 or (rec.assists or 0) > 0)
+			if liveMark or historyMark then
 				label = "|cffff4040!|r " .. label
 			end
 			btn.label:SetText(label)
 			btn.label:SetTextColor(ClassColor(entry.classFile))
 
-			local statsKey = entry.surname and (entry.name .. "-" .. entry.surname) or entry.name
-			local rec = db.players[statsKey]
 			local wins = (rec and rec.kills) or 0
 			local losses = (rec and rec.deaths) or 0
 			local assists = (rec and rec.assists) or 0
@@ -1845,6 +1950,10 @@ function Render(now)
 	local disabled = DisabledContent()
 	local city = (db.hideInCities ~= false) and InCity()
 	local show = db.shown and not disabled and not city and (#list > 0)
+	-- если бой начался при показанном окне, держим его до конца боя
+	if InCombatLockdown() and combatWindowPinned and db.shown and not disabled and not city then
+		show = true
+	end
 	frame:SetShown(show)
 
 	-- панель целей обновляем всегда, даже если окно скрыто
@@ -2155,7 +2264,7 @@ local function BuildOptionsPanel()
 	local soundDraft = {}
 
 	local function DraftFromDB()
-		for _, key in ipairs({ "attack", "pvp", "enemy", "targeted" }) do
+		for _, key in ipairs({ "attack", "pvp", "enemy", "targeted", "threat" }) do
 			soundDraft[key] = db.soundChoices[key]
 		end
 	end
@@ -2363,6 +2472,7 @@ local function BuildOptionsPanel()
 	SoundRow(alerts, S.optSoundAttack, "attack", "attack")
 	SoundRow(alerts, S.optSoundPvp, "pvp", "pvp")
 	SoundRow(alerts, S.optSoundEnemy, "enemy", "enemy")
+	SoundRow(alerts, S.optSoundThreat, "threat", "threat")
 	SoundRow(alerts, S.optSoundTargeted, "targeted", "targeted")
 
 	Header(alerts, S.secWarnings)
@@ -2853,6 +2963,7 @@ events:SetScript("OnEvent", function(_, event, ...)
 		Render()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		combatView = nil
+		combatWindowPinned = false
 		if layoutDirty then
 			layoutDirty = false
 			ApplyLayout()
@@ -2863,11 +2974,20 @@ events:SetScript("OnEvent", function(_, event, ...)
 			UpdateTargetBar()
 		end
 	elseif event == "PLAYER_REGEN_DISABLED" then
+		-- фиксируем срез на входе в бой: строки и макросы из последнего мирного прохода
+		combatView = {
+			list = lastList,
+			offset = lastOffset or scrollOffset,
+			rows = lastRows or WindowRows(),
+		}
+		-- если окно уже было показано, держим его до конца боя
+		combatWindowPinned = (frame and frame:IsShown()) and true or false
 		-- новая битва: номер растёт и сохраняется, ассисты снова дают +1
 		db.battleSerial = (db.battleSerial or 0) + 1
 	elseif event == "UNIT_HEALTH" then
 		-- HP в бою секретное, поэтому ловим сам факт изменения здоровья
 		local unit = ...
+		if IsSecret(unit) or type(unit) ~= "string" then return end
 		if unit == "player" and UnitAffectingCombat("player") then
 			state.lastHealthEventAt = GetTime()
 		end
