@@ -1,6 +1,6 @@
 # 0002 — Выбор звука для событий
 
-Status: Proposed · Date: 2026-11-28
+Status: Accepted · Date: 2026-11-28
 
 ## Problem Statement
 

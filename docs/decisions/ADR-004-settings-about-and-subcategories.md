@@ -16,7 +16,8 @@ Accepted
 ## Decision
 
 - Главная категория «Prysya Chicken Alert» — страница About: название, описание,
-  автор/версия/интерфейс из TOC (`GetAddOnMetadata`), кнопка «Показать окно».
+  автор/версия/интерфейс из TOC (`GetAddOnMetadata`), кнопка «Проверить алерт»
+  (показывает баннер, а не окно — см. спеку 0007).
 - Подкатегории: «Общие», «Оповещения», «Поведение», «Статистика».
 - Виджеты — стандартные (`InterfaceOptionsCheckButtonTemplate`,
   `UIPanelButtonTemplate`, `SettingsListSectionHeaderTemplate`,
