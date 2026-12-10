@@ -3,7 +3,7 @@
 ## Notes: Announces enemy players nearby as class-colored bars with score and assists, plus target buttons and alerts.
 ## Notes-ruRU: Показывает врагов рядом полосками с ником, счётом и ассистами, плюс кнопки целей и алерты.
 ## Author: Prysya
-## Version: 1.1.0
+## Version: 1.2.0
 ## SavedVariables: PrysyaChickenAlertDB
 ## IconTexture: Interface\AddOns\PrysyaChickenAlert\Textures\RoosterIcon
 ## X-License: MIT
